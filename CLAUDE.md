@@ -94,14 +94,32 @@ commits in one transaction. Then:
    money crosses the line. That rule reproduces the sheet's "Need W9/W8?"
    column on all 175 rows; testing payouts alone gets one row wrong.
 
-### Open question: what "TOTAL TO BE PAID THIS QUARTER" excludes
+### The $100 minimum, and the $102 that still doesn't reconcile
 
-The Q3 2026 sheet states **$41,437**, but its 142 positive balances add up to
-**$46,851**. Something excludes about **$5,414**. A $100 minimum gets closest
-($41,335 over 23 affiliates) and is still $102 out; no other round threshold
-matches. **Ask Erin rather than guessing** — `deals.MINIMUM_PAYOUT_CENTS` is
-`0` until she says, so today the dashboard pays every positive balance,
-including one of $4. It matters: at zero, 116 affiliates get an email.
+**`deals.MINIMUM_PAYOUT_CENTS` is $100** (Erin, 2026-12-08). A positive
+balance below it is held and carries into the next quarter, the same way a
+negative one does — held, not written off. Without it the quarter raises a
+payment for every positive cent: 116 at Q3 2026, one of them for $4.
+
+At Q3 2026 it leaves **23 payable affiliates, $41,335**, and holds 119
+balances worth $5,516 (largest $99). The sheet's own "TOTAL TO BE PAID THIS
+QUARTER" cell reads **$41,437** — still **$102** higher, and the importer
+reports that as a ✗ on every run. Leave it reporting.
+
+Three things were ruled out, so don't re-chase them:
+
+- **Not a held row.** All 175 rows import; nothing is held on this sheet.
+- **Not the netted pair.** The netted row's combined balance is negative on
+  both readings, so it is outside "to be paid" either way. (The importer
+  names the pair from the sheet at run time; it is not written down here.)
+- **Not rounding.** Every other total on the sheet is a few dollars *lower*
+  than the sum of its own rows ($2, $11, $3, $3). This one is $102 *higher* —
+  the opposite direction, and an order of magnitude bigger.
+
+No affiliate has a balance of $102, and the sheet has a clean gap between $99
+and $120, so any threshold from $100 to $120 produces the same 23 rows. The
+likeliest reading is that the cell is stale or hand-entered. If a later
+quarter shows the same kind of small excess, start here.
 
 ## Data model
 

@@ -57,6 +57,22 @@ class Balances(unittest.TestCase):
         self.assertFalse(deals.payable(0))
         self.assertFalse(deals.payable(None))
 
+    def test_a_balance_under_the_minimum_is_held(self):
+        """$100, confirmed by Erin 2026-12-08. Without it the quarter raises
+        a payment for every positive cent — 116 of them at Q3 2026, one for
+        $4. The boundary is inclusive: exactly $100 is paid."""
+        self.assertEqual(deals.MINIMUM_PAYOUT_CENTS, 10000)
+        self.assertFalse(deals.payable(9900))
+        self.assertTrue(deals.payable(10000))
+        self.assertTrue(deals.payable(10100))
+
+    def test_the_minimum_holds_a_balance_rather_than_writing_it_off(self):
+        """A held balance is still owed — `owed` keeps it, and only
+        `payable` says it isn't going out this quarter. It carries into the
+        next statement the same way a negative one does."""
+        self.assertEqual(deals.owed(1009900, 1000000), 9900)
+        self.assertFalse(deals.payable(9900))
+
 
 class Conversion(unittest.TestCase):
     def test_rounded_percentage(self):

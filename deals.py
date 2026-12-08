@@ -81,15 +81,20 @@ def owed(total_earnings_cents, paid_to_date_cents):
     return total_earnings_cents - paid_to_date_cents
 
 
-# The smallest balance worth sending. 0 means pay every positive balance.
+# The smallest balance worth sending. 0 would pay every positive balance.
 #
-# NOT YET CONFIRMED WITH ERIN. The Q3 2026 sheet's own "TOTAL TO BE PAID THIS
-# QUARTER" cell reads $41,437, while its 142 positive balances add up to
-# $46,851 — so something excludes about $5,414. A $100 minimum gets closest
-# ($41,335, 23 affiliates) but is still $102 out, and no other round
-# threshold matches, so the rule is not being guessed at here: until Erin
-# says what it is, this stays 0 and the dashboard shows both figures.
-MINIMUM_PAYOUT_CENTS = 0
+# $100, confirmed by Erin 2026-12-08. A balance under this carries forward to
+# the next quarter rather than being paid, the same way a negative one does.
+#
+# It was derived from the sheet before she confirmed it, and the derivation is
+# worth keeping because it does not quite close: the Q3 2026 sheet's own
+# "TOTAL TO BE PAID THIS QUARTER" cell reads $41,437, while its 142 positive
+# balances add up to $46,851. A $100 minimum accounts for all but $102 of
+# that $5,414 gap, and no other round threshold comes close. The residual
+# $102 is still unexplained — if a later quarter shows the same small
+# discrepancy, this is the first place to look, and the quarter page prints
+# both figures so it stays visible rather than being quietly absorbed.
+MINIMUM_PAYOUT_CENTS = 100 * 100
 
 
 def payable(owed_cents):
