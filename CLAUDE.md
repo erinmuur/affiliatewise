@@ -252,6 +252,32 @@ Adding a third is a row, not a migration.
 
 The profile page lists the extras under the primary.
 
+## Two names on an invoice
+
+**The name on someone's bank account is often not the name we call them**
+(Erin, 2026-12-08) -- a legal form, a company, a different word order, all
+capitals. 12 of the 36 affiliates with details on file have a payee that
+differs from their display name. So `PayoutDetails` carries both:
+
+- `billing_name` is the From panel: who the invoice is from, as a person
+  reads it.
+- `payee` is the **Pay To** line: the name the transfer is made out to. This
+  is the one the bank has to recognise.
+
+`payment_replies.record` sets `payee` from a reply or invoice **only when it
+is empty**, so the account name is captured the moment the details arrive
+and is never overwritten afterwards. That is deliberate: a later edit to the
+display name must not move the name money is sent to.
+
+`{Payee}` falls back to `billing_name`, then the record's name. **Don't rely
+on the fallback.** It is right only while `billing_name` still holds the
+account name, which is true when it came from an invoice and false the
+moment somebody tidies it for display -- exactly the edit Erin asked for on
+one invoice's From panel. Before changing a `billing_name`, check `payee` is
+set; if it isn't, the Pay To line is about to change with it.
+
+One Q3 invoice has no `payee` and so relies on the fallback today.
+
 ## Masking a preview
 
 `payment_replies.mask` exists so a person can check what was captured
