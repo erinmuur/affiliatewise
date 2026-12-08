@@ -14,6 +14,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import payment_replies as pr  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from support import AppCase  # noqa: E402
+
 TEST_ROUTING = "021000021"
 
 
@@ -125,6 +128,109 @@ class Mask(unittest.TestCase):
 
     def test_masking_never_returns_the_whole_number(self):
         self.assertNotIn("12345678901", pr.mask("Account: 12345678901"))
+
+
+class FieldOrder(unittest.TestCase):
+    """Erin's ask lists name, address and phone first, but people answer in
+    their own order. One reply put the numbers at the top and the identity
+    fields underneath; reading those only above the block left billing_name
+    blank, and a blank billing_name is one field short of an invoice."""
+
+    def test_identity_fields_below_the_block_are_still_found(self):
+        fields = pr.parse(
+            "Account #: 12345678\n"
+            "Routing #: 021000021\n"
+            "Bank Name: Example Bank\n"
+            "Personal or Business Phone Number: 5551234567\n"
+            "Full Name associated with bank account: Jo Example\n"
+            "Personal or business address: 1 Example St, Springfield IL 00000\n"
+        )
+        self.assertEqual(fields["name"], "Jo Example")
+        self.assertEqual(fields["phone"], "5551234567")
+        self.assertIn("1 Example St", fields["address"])
+
+    def test_those_lines_do_not_also_sit_in_the_bank_details(self):
+        """They have columns of their own; duplicating them would print the
+        name and address twice on the invoice."""
+        fields = pr.parse(
+            "Account #: 12345678\n"
+            "Full Name associated with bank account: Jo Example\n"
+            "Bank Name: Example Bank\n"
+        )
+        self.assertNotIn("Jo Example", fields["bank_details"])
+        self.assertIn("Account #", fields["bank_details"])
+        self.assertIn("Bank Name: Example Bank", fields["bank_details"])
+
+
+class NotAReply(unittest.TestCase):
+    """An invoice PDF is not an email, and its layout collides with the
+    quoted-original guard."""
+
+    INVOICE = (
+        "Invoice # 1\n"
+        "From: To:\n"
+        "Example Trading LLC\n"
+        "Pay To:\n"
+        "Example Trading LLC\n"
+        "Bank: Example Financial Group\n"
+        "Account #: 12345678\n"
+        "Account routing: 021000021\n"
+    )
+
+    def test_a_from_line_cuts_an_email_but_not_an_invoice(self):
+        """"From:" is where a quoted original starts, so stripping is right
+        for a reply and wrong for a document that uses it as a label."""
+        self.assertEqual(pr.parse(self.INVOICE), {})
+        fields = pr.parse(self.INVOICE, strip_reply=False)
+        self.assertIn("Account #", fields["bank_details"])
+        self.assertIn("Example Financial Group", fields["bank_details"])
+
+    def test_pay_to_is_read_as_the_billing_name(self):
+        """On a company's invoice the payee is the company, not the
+        affiliate's own name — which is what should go on the payment."""
+        fields = pr.parse(self.INVOICE, strip_reply=False)
+        self.assertEqual(fields["name"], "Example Trading LLC")
+
+    def test_stripping_still_protects_a_real_reply(self):
+        """The guard this flag turns off is load-bearing: our own ask lists
+        bare labels, and they must never be read back as the answer."""
+        fields = pr.parse(
+            "Here you go!\n"
+            "Account #: 12345678\n"
+            "Bank Name: Example Bank\n"
+            "On Mon 1 Dec Erin wrote:\n"
+            "> Bank Name\n"
+            "> Account #\n"
+            "> Routing #\n"
+        )
+        self.assertIn("Account #: 12345678", fields["bank_details"])
+        self.assertNotIn("> ", fields["bank_details"])
+
+
+class InvoiceIsRecorded(AppCase):
+    """Writing the PDF is not enough. draft_emails.py looks an invoice up in
+    the database, not on disk, so a PDF with no `Invoice` row behind it is
+    invisible: every affiliate whose details arrived by reply would be held
+    with "no invoice has been generated yet" while the file sat right there."""
+
+    def test_raising_an_invoice_writes_its_row_and_advances_the_number(self):
+        from models import Invoice
+        q = self.quarter()
+        a = self.affiliate("Row Example", pct=50, term="lifetime")
+        self.payout(a, "Row Example")
+        self.statement(a, q, earnings=100000, paid=50000)
+        self.db.session.flush()
+
+        before = pr.invoices.next_number(a)
+        # Raised through the same helper the reply path uses.
+        path = pr._make_invoice(a, q)
+        self.assertIsNotNone(path, "an affiliate with details gets an invoice")
+
+        rows = Invoice.query.filter_by(affiliate_id=a.id, quarter_id=q.id).all()
+        self.assertEqual(len(rows), 1, "exactly one invoice row")
+        self.assertEqual(rows[0].number, before)
+        self.assertTrue(rows[0].filename)
+        self.assertEqual(a.payout.last_invoice_number, before)
 
 
 if __name__ == "__main__":

@@ -20,3 +20,7 @@ __pycache__/
 
 # System
 .DS_Store
+
+# compiled helper
+tools/pdf_text
+data/*.bak-*

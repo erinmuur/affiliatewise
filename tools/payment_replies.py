@@ -48,7 +48,11 @@ BANK_CUES = re.compile(
 )
 # A line that is only a label we asked for, with no value yet.
 FIELD = {
-    "name": re.compile(r"^\s*(?:full\s*)?name\b[^:]*:?\s*(.*)$", re.I),
+    # "Pay To:" is an invoice's own label for the payee, and the name sits on
+    # the line beneath it. It is read as the billing name because that is
+    # exactly what it is -- who the money goes to, which on a company's
+    # invoice is the company, not the affiliate's own name.
+    "name": re.compile(r"^\s*(?:(?:full\s*)?name\b[^:]*|pay\s*to)\s*:?\s*(.*)$", re.I),
     "address": re.compile(r"^\s*(?:personal\s*or\s*business\s*)?address\b[^:]*:?\s*(.*)$", re.I),
     "phone": re.compile(r"^\s*(?:personal\s*or\s*business\s*)?phone\b[^:]*:?\s*(.*)$", re.I),
 }
@@ -86,14 +90,20 @@ def strip_quoted(body):
     return "\n".join(out)
 
 
-def parse(body):
+def parse(body, strip_reply=True):
     """{name, address, phone, bank_details} from one reply, or {} if it has
     no recognisable banking block.
 
     Returning nothing is the right answer for "thanks, will send Monday" — a
     held reply is reported, never guessed at.
+
+    `strip_reply` cuts the quoted original off an email, which is what keeps
+    our own ask's bare labels from being read back as the answer. Pass False
+    for text that is not a reply: an invoice PDF's "From:" header looks
+    exactly like a quoted-reply marker, and cutting there threw away the
+    bank block underneath it.
     """
-    unquoted = strip_quoted(body)
+    unquoted = strip_quoted(body) if strip_reply else (body or "")
     lines = [l.rstrip() for l in unquoted.splitlines()]
     start = next((i for i, l in enumerate(lines) if BANK_CUES.match(l)), None)
     if start is None:
@@ -105,8 +115,14 @@ def parse(body):
                 return {"bank_details": f"PayPal: {hit.group(1)}"}
         return {}
 
+    # The identity fields are looked for across the whole reply, not just
+    # above the banking block. Erin's ask lists them first, but people answer
+    # in their own order: one reply put the account and routing numbers at the
+    # top and the name, address and phone underneath, which left billing_name
+    # blank and the affiliate one field short of an invoice.
     found = {}
-    for i, line in enumerate(lines[:start]):
+    identity_lines = set()
+    for i, line in enumerate(lines):
         for key, pattern in FIELD.items():
             if key in found:
                 continue
@@ -115,12 +131,18 @@ def parse(body):
                 value = m.group(1).strip()
                 # "Full Name associated with bank account" on its own line
                 # means the value is on the next one.
-                if not value and i + 1 < start:
+                if not value and i + 1 < len(lines):
                     value = lines[i + 1].strip()
+                    if value:
+                        identity_lines.add(i + 1)
                 if value:
                     found[key] = value
+                    identity_lines.add(i)
 
-    block = [l for l in lines[start:] if l.strip()]
+    # Those lines have columns of their own, so they don't belong in the
+    # verbatim banking block as well. Everything else is kept exactly as sent.
+    block = [l for i, l in enumerate(lines)
+             if i >= start and l.strip() and i not in identity_lines]
     # Drop a trailing sign-off ("Thanks!", "Best, Jo") that follows the block.
     while block and len(block[-1]) < 40 and not BANK_CUES.match(block[-1]) \
             and not re.search(r"\d|@", block[-1]):
@@ -214,7 +236,7 @@ def cmd_record(args):
         print(f"already recorded: message {args.message_id}")
         return 0
 
-    fields = parse(body)
+    fields = parse(body, strip_reply=not getattr(args, "not_a_reply", False))
     if not fields:
         print(f"held: no banking block found in {affiliate.name}'s reply — "
               f"it may just be an acknowledgement. Nothing written.")
@@ -262,21 +284,44 @@ def cmd_record(args):
 
 
 def _make_invoice(affiliate, quarter):
-    """Their invoice PDF, issued now that we hold details for them."""
+    """Their invoice PDF, issued now that we hold details for them.
+
+    This raises an invoice the same way tools/generate_invoices.py does, and
+    must keep doing so: writing the PDF alone leaves it orphaned. The number
+    goes into the document, an `Invoice` row records it, and the affiliate's
+    `last_invoice_number` advances. Without the row, `draft_emails.py` can't
+    find the file -- it looks the invoice up in the database, not on disk --
+    so every affiliate whose details arrived by reply would be held with
+    "no invoice has been generated yet" while the PDF sat right there.
+    """
     import generate_invoices
+    from models import Invoice, db
 
     ok, reason = invoices.can_issue(affiliate)
     if not ok:
         print(f"  no invoice: {reason}")
         return None
-    spec = invoices.spec(affiliate, quarter)
+
+    number = invoices.next_number(affiliate)
+    spec = invoices.spec(affiliate, quarter, number=number)
     out_dir = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "data", "invoices", quarter.label.replace(" ", "-"),
     )
-    return generate_invoices.render(
+    path = generate_invoices.render(
         spec, out_dir, invoices.filename(affiliate, quarter)
     )
+
+    db.session.add(Invoice(
+        affiliate_id=affiliate.id,
+        quarter_id=quarter.id,
+        number=number,
+        amount_cents=affiliate.payable_cents,
+        filename=os.path.basename(path),
+    ))
+    affiliate.payout.last_invoice_number = number
+    db.session.commit()
+    return path
 
 
 def cmd_thanks(args):
@@ -336,6 +381,9 @@ def main(argv=None):
     p.add_argument("--email", required=True, help="the sender's address")
     p.add_argument("--message-id", help="so a reply isn't recorded twice")
     p.add_argument("--apply", action="store_true")
+    p.add_argument("--not-a-reply", action="store_true",
+                   help="the text is not an email reply (an invoice PDF, say), "
+                        "so don't cut it at what looks like a quoted original")
     p.add_argument("--no-invoice", action="store_true",
                    help="save the details but don't issue the invoice")
     p.set_defaults(handler=cmd_record)

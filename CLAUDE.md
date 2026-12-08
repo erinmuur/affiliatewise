@@ -272,6 +272,41 @@ Saved in Auto mode.
   "thanks for sending!" to the eleven whose details came from the Q3
   spreadsheet and who have sent nothing.
 
+Details also arrive two other ways, and both go through the same recorder:
+
+- **Pasted into chat by Erin.** She supplies them, the tool stores them, and
+  the masked preview is checked against her paste.
+- **On an invoice PDF.** `tools/pdf_text.swift` (built to `tools/pdf_text`,
+  PDFKit with Vision for a scanned page) writes the text to stdout so it can
+  be piped straight in: the bank numbers go down a pipe into the database and
+  only the masked preview is ever printed.
+
+Three things that path taught us (2026-12-08), each now covered by a test:
+
+- **`--not-a-reply` exists because an invoice says "From:".** That is exactly
+  where a quoted original starts in an email, so `strip_quoted` cut the text
+  above the bank block and the whole invoice parsed as nothing. The guard is
+  load-bearing for email -- our own ask lists "Bank Name", "Account #" and
+  "Routing #" as bare labels -- so it is switched off per source, never
+  weakened.
+- **The identity fields are looked for across the whole reply.** Erin's ask
+  lists name, address and phone first, but one reply put the numbers at the
+  top and those underneath. Reading them only above the block left
+  `billing_name` blank, which is one field short of `is_complete` and so of
+  an invoice.
+- **An invoice is a PDF *and* a row.** `draft_emails.py` looks an invoice up
+  in the database, not on disk. `_make_invoice` wrote only the file, so the
+  PDF was orphaned: every affiliate whose details arrived by reply would have
+  been held with "no invoice has been generated yet" while the file sat right
+  there. It now takes a number, passes it into the document, writes the
+  `Invoice` row and advances `last_invoice_number`, exactly as
+  `generate_invoices.py` does.
+
+An invoice's payee label ("Pay To:") is read as the billing name, because
+that is what it is -- who the money goes to, which on a company's invoice is
+the company rather than the affiliate's own name. An address in a layout we
+have not seen before is left for Erin rather than guessed at from one sample.
+
 **Erin chose on 2026-12-08 to have this job read replies through the
 Superhuman MCP**, against the advice given at the time. That means account
 numbers and IBANs pass through the model and into the run's transcript, and
