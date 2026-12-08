@@ -332,6 +332,14 @@ What makes a match unmistakable:
   `Springfield IL, 62701` on its own line come out as `Springfield, IL
   62701`.
 
+**Punctuation at the end of a stored line is kept** (Erin, 2026-12-08). She
+dictates a From panel and expects it printed as she wrote it, trailing comma
+included. Commas are still rewritten *inside* a line the US rule rebuilds,
+where they are separators being read rather than punctuation being printed —
+so `Springfield IL, 62701` still becomes `Springfield, IL 62701`, and the
+comma before a unit on the same line is still consumed. Five addresses on
+file end a line with a comma.
+
 A line too long for the column is broken at its commas (`_wrap_at_commas`,
 Erin, 2026-12-08), packed greedily to `ADDRESS_WIDTH`. Two Taiwanese
 addresses are stored on one line and used to wrap wherever the text ran

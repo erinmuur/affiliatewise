@@ -78,10 +78,16 @@ _UNIT = re.compile(
 
 
 def _split_unit(street):
-    """["123 Main St", "Apt 4"], or just ["123 Main St"]."""
+    """["123 Main St", "Apt 4"], or just ["123 Main St"].
+
+    With no unit to lift out the line is returned untouched, punctuation
+    included: a comma at the end of a line somebody wrote is theirs to keep
+    (Erin, 2026-12-08). The comma before a unit is a separator this is
+    consuming, so that one goes.
+    """
     unit = _UNIT.search(street)
     if not unit:
-        return [street.rstrip(" ,")]
+        return [street]
     return [street[:unit.start()].rstrip(" ,"), unit.group("unit").strip()]
 
 
@@ -176,6 +182,12 @@ def address_lines(address):
     so it breaks somewhere meaningful instead of wherever the text ran out.
     That is a change of line breaks only -- every part keeps its place, and
     nothing is added, dropped or reordered.
+
+    **Punctuation at the end of a stored line is kept** (Erin, 2026-12-08).
+    These lines were typed by a person or taken off their own invoice, and a
+    trailing comma is theirs. Commas are still rewritten *inside* a line the
+    US rule rebuilds, where they are separators being read rather than
+    punctuation being printed.
     """
     lines = [l.strip() for l in (address or "").splitlines() if l.strip()]
     if not lines:
@@ -194,11 +206,8 @@ def address_lines(address):
             final.extend(_split_unit(line))
         else:
             final.append(line)
-    # A line-ending comma is punctuation the next line already supplies.
-    tidied = [l.rstrip(" ,") for l in final if l.rstrip(" ,")]
-
     wrapped = []
-    for line in tidied:
+    for line in [l for l in final if l.strip()]:
         wrapped.extend(_wrap_at_commas(line))
     return wrapped
 

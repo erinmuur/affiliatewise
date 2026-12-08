@@ -45,8 +45,8 @@ class UsAddresses(unittest.TestCase):
 
     def test_a_two_word_city_is_not_split(self):
         self.assertEqual(
-            invoices.address_lines("2 Example Rd\nSan Example, CA 90049"),
-            ["2 Example Rd", "San Example, CA 90049"],
+            invoices.address_lines("2 Example Rd\nSan Example, CA 00000"),
+            ["2 Example Rd", "San Example, CA 00000"],
         )
 
     def test_zip_plus_four_is_joined_with_a_hyphen(self):
@@ -63,8 +63,8 @@ class UsAddresses(unittest.TestCase):
 
     def test_a_company_line_above_the_street_is_kept(self):
         self.assertEqual(
-            invoices.address_lines("Example Reading LLC\n5 Example St\nExampleton, CT 06901"),
-            ["Example Reading LLC", "5 Example St", "Exampleton, CT 06901"],
+            invoices.address_lines("Example Reading LLC\n5 Example St\nExampleton, CT 00000"),
+            ["Example Reading LLC", "5 Example St", "Exampleton, CT 00000"],
         )
 
 
@@ -73,14 +73,14 @@ class SecondaryUnit(unittest.TestCase):
 
     def test_an_apartment_on_the_street_line_is_lifted_out(self):
         self.assertEqual(
-            invoices.address_lines("6 Example St. Apt 4\nExampleton, CA 94117"),
-            ["6 Example St.", "Apt 4", "Exampleton, CA 94117"],
+            invoices.address_lines("6 Example St. Apt 4\nExampleton, CA 00000"),
+            ["6 Example St.", "Apt 4", "Exampleton, CA 00000"],
         )
 
     def test_a_suite_is_lifted_out_too(self):
         self.assertEqual(
-            invoices.address_lines("7 Example Dr. Suite 230\nExampleton TX, 78731"),
-            ["7 Example Dr.", "Suite 230", "Exampleton, TX 78731"],
+            invoices.address_lines("7 Example Dr. Suite 230\nExampleton TX, 00000"),
+            ["7 Example Dr.", "Suite 230", "Exampleton, TX 00000"],
         )
 
     def test_an_abbreviated_suite_is_lifted_out(self):
@@ -90,9 +90,17 @@ class SecondaryUnit(unittest.TestCase):
         )
 
     def test_a_unit_already_on_its_own_line_stays_there(self):
+        """The street keeps its comma: it is where somebody put it."""
         self.assertEqual(
-            invoices.address_lines("9 Example Blvd,\nApt 123\nExampleton, CA 90049"),
-            ["9 Example Blvd", "Apt 123", "Exampleton, CA 90049"],
+            invoices.address_lines("9 Example Blvd,\nApt 123\nExampleton, CA 00000"),
+            ["9 Example Blvd,", "Apt 123", "Exampleton, CA 00000"],
+        )
+
+    def test_a_comma_before_a_unit_on_one_line_is_consumed(self):
+        """That comma is a separator being read, not punctuation printed."""
+        self.assertEqual(
+            invoices.address_lines("9 Example Blvd, Apt 123\nExampleton, CA 00000"),
+            ["9 Example Blvd", "Apt 123", "Exampleton, CA 00000"],
         )
 
     def test_a_street_with_no_unit_is_not_split(self):
@@ -121,7 +129,7 @@ class NotReordered(unittest.TestCase):
         "Example BV, Exampleschans 1, 0000XX, Amsterdam, The Netherlands",
         "11 Example Way, North Example EX1 2EX United Kingdom",
         "Chemin d'Example 12, 0000 Le-Mont-sur-Example, Switzerland",
-        "Example Mansion, 12 Example Road, Example Shing, Exampleland, 00000",
+        "Example Mansion, 12 Example Road, Example Hill, Exampleland, 00000",
         "Building 11, Flat 123 Example Street, 00000 Kyiv, Ukraine",
         "1-2-345 Example Li Example Road, Example District  Example, China",
         "12B, F Street, Lot. Example, Santa Example. Example-AL. 00000-000",
@@ -175,8 +183,8 @@ class NotReordered(unittest.TestCase):
 
     def test_a_canadian_address_keeps_its_own_shape(self):
         self.assertEqual(
-            invoices.address_lines("12 Example HTS NW,\nExampleton, Alberta\nCanada T2K 1T3"),
-            ["12 Example HTS NW", "Exampleton, Alberta", "Canada T2K 1T3"],
+            invoices.address_lines("12 Example HTS NW,\nExampleton, Alberta\nCanada X0X 0X0"),
+            ["12 Example HTS NW,", "Exampleton, Alberta", "Canada X0X 0X0"],
         )
 
     def test_nothing_in_gives_nothing_out(self):
