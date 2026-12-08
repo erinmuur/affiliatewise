@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Affiliatewise &mdash; not configured</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body class="centred">
+  <div class="card narrow">
+    <h1>Not configured</h1>
+    <p>This instance has no <code>DASHBOARD_PASSWORD</code> or no
+       <code>SECRET_KEY</code>, so it refuses to serve anything rather than
+       run without a lock on the door.</p>
+    <p>Set both as contextone environment variables and redeploy.</p>
+  </div>
+</body>
+</html>

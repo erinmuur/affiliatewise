@@ -1,0 +1,22 @@
+# Affiliate data — real names, emails, revenue and bank details.
+# THIS REPOSITORY IS PUBLIC (contextone can only deploy a public repo), so
+# none of it may ever be committed. See CLAUDE.md.
+data/
+*.csv
+*.numbers
+*.pages
+*.xlsx
+.env
+
+# Generated output
+output_invoices/
+output_emails/
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# System
+.DS_Store

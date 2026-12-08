@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}{{ a.name }} &mdash; Affiliatewise{% endblock %}
+{% block body %}
+
+<h1>{{ a.name }}</h1>
+<p class="note">
+  {{ a.email }}{% if a.url %} &middot; <code>{{ a.url }}</code>{% endif %}
+  &middot; {{ a.deal_description }}
+</p>
+
+{% if a.blockers %}
+  <div class="card flag">
+    <h2>Before paying</h2>
+    <ul>{% for b in a.blockers %}<li>{{ b }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}
+
+{% if statement %}
+  <div class="figures">
+    <div><span class="n">{{ statement.full_onboards | thousands }}</span><span class="l">sign-ups</span></div>
+    <div><span class="n">{{ statement.converted_onboards | thousands }}</span>
+         <span class="l">converted{% if statement.conversion is not none %} ({{ statement.conversion }}%){% endif %}</span></div>
+    <div><span class="n">{{ statement.lifetime_revenue_cents | money }}</span><span class="l">revenue</span></div>
+    <div><span class="n">{{ statement.total_earnings_cents | money }}</span><span class="l">earned</span></div>
+    <div><span class="n">{{ statement.paid_to_date_cents | money }}</span><span class="l">paid to date</span></div>
+    <div class="{{ 'highlight' if a.payable }}">
+      <span class="n">{{ a.combined_owed_cents | money }}</span>
+      <span class="l">owed for {{ quarter.label }}</span></div>
+  </div>
+  {% if a.nets_in %}
+    <p class="note">Includes
+      {% for other in a.nets_in %}{{ other.name }} ({{ other.owed_cents | money }}){% if not loop.last %}, {% endif %}{% endfor %}
+      &mdash; one company, paid once on this row.</p>
+  {% endif %}
+{% else %}
+  <p class="note">No figures for {{ quarter.label if quarter else 'any quarter' }} yet.</p>
+{% endif %}
+
+<div class="cols">
+  <section class="card">
+    <h2>Payment details</h2>
+    {% if a.payout and a.payout.bank_details %}
+      <p class="note">Bank details are shown masked. The full value is in the
+         form below and on a generated invoice &mdash; nowhere else.</p>
+      <dl>
+        <dt>Billing name</dt><dd>{{ a.payout.billing_name or '—' }}</dd>
+        <dt>Payee</dt><dd>{{ a.payout.payee or '—' }}</dd>
+        <dt>Address</dt><dd>{{ a.payout.address or '—' }}</dd>
+        <dt>Phone</dt><dd>{{ a.payout.phone or '—' }}</dd>
+        <dt>Bank</dt><dd class="pre">{{ a.payout.masked_bank_details }}</dd>
+        <dt>Last invoice</dt><dd>#{{ a.payout.last_invoice_number or '—' }}
+          (next: #{{ next_invoice_number }})</dd>
+      </dl>
+    {% else %}
+      <p class="note">Nothing on file.</p>
+    {% endif %}
+
+    <details>
+      <summary>Edit</summary>
+      <form method="post" action="{{ url_for('save_payout', affiliate_id=a.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Billing name<input name="billing_name" value="{{ a.payout.billing_name or '' if a.payout }}"></label>
+        <label>Payee<input name="payee" value="{{ a.payout.payee or '' if a.payout }}"></label>
+        <label>Address<textarea name="address" rows="3">{{ a.payout.address or '' if a.payout }}</textarea></label>
+        <label>Phone<input name="phone" value="{{ a.payout.phone or '' if a.payout }}"></label>
+        <label>Bank details
+          <textarea name="bank_details" rows="5">{{ a.payout.bank_details or '' if a.payout }}</textarea></label>
+        <label>Last invoice number
+          <input name="last_invoice_number" inputmode="numeric"
+                 value="{{ a.payout.last_invoice_number or '' if a.payout }}"></label>
+        <button type="submit">Save</button>
+      </form>
+    </details>
+
+    <form class="flags" method="post" action="{{ url_for('save_flags', affiliate_id=a.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="check"><input type="checkbox" name="self_invoices" value="1"
+        {{ 'checked' if a.self_invoices }}> Raises their own invoice</label>
+      <label class="check"><input type="checkbox" name="has_tax_form" value="1"
+        {{ 'checked' if a.has_tax_form }}> W-9/W-8 on file</label>
+      <button type="submit">Save</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Payout email</h2>
+    {% if email %}
+      <p class="note">Template: <code>{{ email.kind }}</code>. Nothing is sent
+        from here &mdash; this is drafted into Superhuman for you to send.</p>
+      <p class="sub">Subject: {{ email.subject }}</p>
+      <pre class="email">{{ email.body }}</pre>
+    {% elif email_error %}
+      <p class="bad">{{ email_error }}</p>
+    {% else %}
+      <p class="note">No figures to write an email from yet.</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if history %}
+  <section>
+    <h2>History</h2>
+    <table class="list">
+      <thead><tr><th>Quarter</th><th class="r">Revenue</th><th class="r">Earned</th>
+        <th class="r">Paid to date</th><th class="r">Owed</th></tr></thead>
+      <tbody>
+      {% for s in history %}
+        <tr>
+          <td><a href="{{ url_for('quarter_page', label=s.quarter.label) }}">{{ s.quarter.label }}</a></td>
+          <td class="r">{{ s.lifetime_revenue_cents | money }}</td>
+          <td class="r">{{ s.total_earnings_cents | money }}</td>
+          <td class="r">{{ s.paid_to_date_cents | money }}</td>
+          <td class="r">{{ s.owed_cents | money }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% endif %}
+
+{% if a.notes %}<section class="card"><h2>Notes</h2><p>{{ a.notes }}</p></section>{% endif %}
+
+{% endblock %}

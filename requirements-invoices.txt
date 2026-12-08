@@ -1,0 +1,3 @@
+# Local-only: generating invoice PDFs on Erin's Mac.
+# Not installed in production — the web app never renders an invoice.
+python-docx

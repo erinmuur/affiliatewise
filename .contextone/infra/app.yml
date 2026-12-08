@@ -1,0 +1,33 @@
+version: 1
+name: "affiliatewise"
+description: "affiliatewise — Readwise affiliate dashboard"
+
+services:
+  web:
+    app:
+      build:
+        dockerfile: "Dockerfile"
+        context: "."
+    expose: true
+    env:
+      DATABASE_URL: "sqlite:////app/data/affiliatewise.db"
+      # Password gate. Without both of these the app refuses to serve anything.
+      DASHBOARD_PASSWORD: "${ENV.AFFILIATEWISE_PASSWORD}"
+      SECRET_KEY: "${ENV.AFFILIATEWISE_SECRET_KEY}"
+      # The subdomain gets its own certificate, so the session cookie can be
+      # Secure. If login silently fails after a deploy, check the certificate
+      # before touching this.
+      SESSION_COOKIE_SECURE: "1"
+      # Bearer token for /api/data/* — tools/push_data.py uploads the database
+      # with it. Unset means those endpoints answer 503.
+      SYNC_TOKEN: "${ENV.AFFILIATEWISE_SYNC_TOKEN}"
+    # /healthz answers without a login. python, not curl: the slim image has
+    # no curl.
+    healthcheck:
+      test: "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/healthz')\""
+      interval: 30
+      timeout: 5
+      retries: 3
+    source_mounts:
+      - source: "./data"
+        target: "/app/data"

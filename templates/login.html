@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Affiliatewise</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body class="centred">
+  <form class="card narrow" method="post">
+    <h1>Affiliatewise</h1>
+    {% if error %}<p class="bad">{{ error }}</p>{% endif %}
+    <label>Password
+      <input type="password" name="password" autofocus autocomplete="current-password">
+    </label>
+    <button type="submit">Sign in</button>
+  </form>
+</body>
+</html>

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Affiliates &mdash; Affiliatewise{% endblock %}
+{% block body %}
+
+<h1>Affiliates</h1>
+
+{% if quarter %}
+  <div class="figures">
+    <div><span class="n">{{ total }}</span><span class="l">affiliates</span></div>
+    <div><span class="n">{{ quarter.to_be_paid_cents | money }}</span>
+         <span class="l">to pay for {{ quarter.label }}</span></div>
+    <div><span class="n">{{ quarter.paid_to_date_cents | money }}</span>
+         <span class="l">paid to date</span></div>
+    <div><span class="n">{{ quarter.total_earnings_cents | money }}</span>
+         <span class="l">earned all time</span></div>
+  </div>
+  <p class="note">Figures as of {{ quarter.as_of | shortdate }} ({{ quarter.label }}).
+    &ldquo;To pay&rdquo; counts the positive balances only &mdash; an overpaid
+    affiliate carries the difference forward.</p>
+{% else %}
+  <p class="note">No quarter imported yet. Run
+     <code>importer.py &lt;summary report&gt;.csv --apply</code>.</p>
+{% endif %}
+
+<div class="controls">
+  <div class="tabs">
+    {% for key, label in filters.items() %}
+      <a class="{{ 'on' if key == current_filter }}"
+         href="{{ url_for('index', filter=key, sort=current_sort) }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+  <form class="sort" method="get">
+    <input type="hidden" name="filter" value="{{ current_filter }}">
+    <label>Sort by
+      <select name="sort" onchange="this.form.submit()">
+        {% for key, label in sorts.items() %}
+          <option value="{{ key }}" {{ 'selected' if key == current_sort }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+</div>
+
+<table class="list">
+  <thead>
+    <tr>
+      <th>Name</th>
+      <th>Deal</th>
+      <th class="r">Sign-ups</th>
+      <th class="r">Earned</th>
+      <th class="r">Paid to date</th>
+      <th class="r">Owed</th>
+      <th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for a in affiliates %}
+    <tr>
+      <td>
+        <a class="who" href="{{ url_for('affiliate_page', affiliate_id=a.id) }}">{{ a.name }}</a>
+        <span class="sub">{{ a.email }}</span>
+      </td>
+      <td>{{ a.deal_description }}</td>
+      <td class="r">{{ a.latest_statement.full_onboards | thousands if a.latest_statement else '—' }}</td>
+      <td class="r">{{ a.total_earnings_cents | money }}</td>
+      <td class="r">{{ a.paid_to_date_cents | money }}</td>
+      <td class="r {{ 'owed' if a.payable }}">
+        {% if a.is_netted_away %}
+          <span class="sub">on {{ a.netted_into.name if a.netted_into else 'another row' }}</span>
+        {% else %}
+          {{ a.combined_owed_cents | money }}
+        {% endif %}
+      </td>
+      <td>
+        {% if a.self_invoices %}<span class="tag">own invoice</span>{% endif %}
+        {% for b in a.blockers %}<span class="tag warn">{{ b }}</span>{% endfor %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if not affiliates %}<p class="note">Nobody matches that filter.</p>{% endif %}
+
+{% endblock %}

@@ -1,0 +1,241 @@
+# affiliatewise
+
+A dashboard for Readwise's affiliate programme: who the affiliates are, what
+deal each one is on, what we've paid them, what we owe this quarter — and the
+machinery to invoice them and draft the payout emails.
+
+It replaces a quarterly spreadsheet plus `~/affiliate-emails/`, a script that
+generated invoices and emails from two CSVs.
+
+## Stack
+
+- **Flask** + **Flask-SQLAlchemy**, served by **gunicorn** on port 5000
+- **SQLite**, stored in `data/` (mounted by contextone as a persistent volume)
+- Deployed on **contextone** via `Dockerfile`, defined in `.contextone/infra/app.yml`
+
+Locally the app runs on **5001** — on macOS the AirPlay Receiver answers 5000
+with a 403.
+
+```
+./venv/bin/python app.py                        # http://localhost:5001
+./venv/bin/python -m unittest discover -s tests # 81 tests, no network
+```
+
+## Layout
+
+| path | purpose |
+|---|---|
+| `app.py` | Flask app, routes, DB wiring |
+| `models.py` | SQLAlchemy models (`db` lives here) |
+| `money.py` | parsing and formatting the sheet's money cells |
+| `deals.py` | what each deal term means; balances, payability, W-9 rule |
+| `importer.py` | the quarterly summary report -> affiliates + statements |
+| `outreach.py` | Erin's three payout emails, rendered from the figures |
+| `invoices.py` | invoice numbering and the fields an invoice prints |
+| `auth.py` | the shared-password gate |
+| `datasync.py` | token-guarded endpoint for uploading the database |
+| `invoice_template.docx` | Erin's own invoice layout (placeholders only) |
+| `tools/import_payouts.py` | payment details CSV -> `PayoutDetails` |
+| `tools/generate_invoices.py` | invoice PDFs into `data/invoices/` (local only) |
+| `tools/draft_emails.py` | renders the emails; Superhuman makes the drafts |
+| `tools/push_data.py` | send the local database to the server |
+| `templates/`, `static/` | Jinja templates and CSS |
+| `tests/` | run with the venv python; no network, no credentials |
+| `data/` | SQLite DB, invoices — gitignored, persistent in production |
+
+## Real data, and why none of it is in this repo
+
+**This repository has to be public to be deployable** (contextone's workspace
+git fetch is unauthenticated), so no real affiliate data goes in it: no names,
+no addresses, no revenue figures tied to a person. `data/` is gitignored,
+the source CSVs live outside the repo, and tests use invented names with
+`example.com` addresses and the published routing number 021000021.
+
+That applies to fixtures, docstrings, comments, docs and commit messages
+alike. Real names were written into docstrings once while this was being
+built and were scrubbed before the first commit — refer to affiliates by id
+or by what makes them interesting ("the netted pair"), never by name.
+
+Currently loaded (locally only): **Q3 2026, as of Sep 30 2026** — 175
+affiliates from the summary report, 32 with payment details from the payout
+CSV, 3 flagged as raising their own invoices. Aggregates: $2,145,002 lifetime
+revenue, $406,695 earned, $365,510 paid to date, $46,851 in positive balances.
+
+## The quarterly spreadsheet, and the five things about it that look like bugs
+
+`importer.py` is `plan()` then `apply()`, never one without the other; the CLI
+dry-runs unless given `--apply`. Columns match on **aliases**, matching is on
+**lowercased email**, a **blank cell never overwrites**, unresolvable rows are
+**held with the row number the sheet itself shows**, and the whole file
+commits in one transaction. Then:
+
+1. **"Paid to Date" of `-` means nothing has been paid**, not "unknown". The
+   sheet's own Total Owed column proves it row by row, and every row is
+   checked against that column — a disagreement is reported, never corrected.
+   This is the one column where a blank reads as zero. Everywhere else a
+   blank stays `None` and shows as an em dash; totals skip it.
+2. **A name ending in `*` marks a netting group**: two affiliates sharing one
+   company, combined and paid once. Within the group, the row carrying a
+   Total Owed figure is the one we pay and the rows showing a dash are netted
+   into it. That is derived from the figures, not from the footnote's prose,
+   and any other shape is held. One such pair exists in Q3 2026; its carrier
+   is therefore the one row where our computed balance legitimately differs
+   from the sheet's.
+3. **Everything past "Total Paid All Time" is ignored.** Those trailing
+   columns are the sheet's own prior-quarter reconciliation area, their
+   headers don't line up with their values, and the email that appears there
+   belongs to a different row. Reading them would silently mis-attribute data.
+4. **Small total differences are rounding.** The sheet displays whole dollars
+   but totals unrounded values, so our sum of its rounded rows drifts by a few
+   dollars. The importer allows `3 x $0.50 x sqrt(rows)` before calling a
+   difference real.
+5. **A W-9/W-8 is needed when `paid to date + this payout` crosses $2,000**,
+   not when past payouts alone do — the form has to be in hand before the
+   money crosses the line. That rule reproduces the sheet's "Need W9/W8?"
+   column on all 175 rows; testing payouts alone gets one row wrong.
+
+### Open question: what "TOTAL TO BE PAID THIS QUARTER" excludes
+
+The Q3 2026 sheet states **$41,437**, but its 142 positive balances add up to
+**$46,851**. Something excludes about **$5,414**. A $100 minimum gets closest
+($41,335 over 23 affiliates) and is still $102 out; no other round threshold
+matches. **Ask Erin rather than guessing** — `deals.MINIMUM_PAYOUT_CENTS` is
+`0` until she says, so today the dashboard pays every positive balance,
+including one of $4. It matters: at zero, 116 affiliates get an email.
+
+## Data model
+
+One `Affiliate` holds what doesn't change between quarters — who they are,
+their deal, how they're paid. One `Statement` holds a quarter's figures, and
+is never rewritten by a later quarter; that history is the audit trail.
+Money is **integer cents** throughout. An unknown figure is `None` and stays
+`None` — `sum_known` skips it rather than counting it as zero.
+
+- `Quarter.to_be_paid_cents` counts **positive balances only, after netting**.
+  An overpaid affiliate carries the negative forward rather than refunding,
+  so this is legitimately larger than the net of all balances.
+- `Affiliate.payable_cents` is `None` for a netted-away affiliate — they are
+  paid on the other row, never directly. `blockers` says so in words.
+- Adding a model: define it in `models.py`; `db.create_all()` picks up new
+  tables on boot. There are no migrations — to change an existing column, add
+  Alembic rather than editing the SQLite file by hand.
+
+## Payment details
+
+`PayoutDetails` is its own table, one row per affiliate, so adding it needed
+no migration. `bank_details` is **free text** because that is how it arrives
+and how the invoice prints it — an IBAN and SWIFT for one, account and
+routing for another, a PayPal address for a third. Parsing it into columns
+would lose what people actually sent.
+
+**Full numbers are stored in plain text**, matching the decision already taken
+for creatorwise: the database sits behind one shared password. So, always:
+
+- Never put real payment details in the repo — tests, fixtures, docs, commits.
+- Never log, export, print or email them. The dashboard shows
+  `masked_bank_details` (every digit run of 5+ reduced to its last four); the
+  full value appears only in the edit form and on a generated invoice.
+  `tools/import_payouts.py` masks its preview for the same reason.
+- **Claude never types an affiliate's bank numbers in.** Erin does, in the
+  form, or by running `tools/import_payouts.py` over her own CSV.
+- The form posts with a per-session CSRF token (`csrf_token()`).
+- This is the one thing edited **on the live site** as well as on the Mac, so
+  `push_data.py` reads `/api/data/payout-details` first and merges any row the
+  server has more recently (`updated_at`). If it can't read them, it refuses
+  to upload rather than risk losing an edit.
+
+## Invoices
+
+Numbers are **per affiliate**, not global — the payout sheet tracks a "Last
+Invoice #" against each person, running from 1. `tools/generate_invoices.py`
+fills Erin's own Word template with python-docx and converts it with
+LibreOffice, so the invoices look exactly like the ones she has been sending.
+
+- Output goes to `data/invoices/<quarter>/` — gitignored, and **never synced**:
+  `push_data.py` sends the database only.
+- `requirements-invoices.txt`, not `requirements.txt`. The web app never
+  renders an invoice; this is local-only tooling.
+- The template prints `${Total Owed}.00`, so the amount must be whole dollars.
+  An amount with cents raises rather than printing the wrong number.
+- `invoices.can_issue` gates it: a positive balance, details on file, no
+  outstanding W-9/W-8, not netted away, and not a self-invoicer. Everyone
+  else is reported with the reason, never skipped silently.
+- **Nothing prints an invoice's contents**, in the terminal or in a log.
+
+## The three payout emails
+
+`outreach.py` holds Erin's wording, taken from her Q2 2026 run, with the
+figures parameterised. `Affiliate.email_kind` picks one:
+
+| kind | when | the ask |
+|---|---|---|
+| `have_payment_details` | details on file | confirm the attached invoice |
+| `need_payment_details` | no details | send bank details (6 bullets) |
+| `generates_own_invoice` | they raise their own | send us an invoice for $X |
+
+- A self-invoicer gets their email **whether or not** we hold their details —
+  we're asking for a document, not confirming ours.
+- The greeting differs: "hope you're well!" for someone we've paid,
+  "this is Erin from Readwise!" for someone we're asking details from.
+- The deduction sentence ("Deducting previous payouts of X…") appears **only**
+  when they've been paid before; for a first-time payee the earnings figure
+  already is the balance.
+- Deal term wording: lifetime → "for the lifetime of the user", year 1 → "for
+  the first year", first 2 years → "for the first two years". An unrecorded
+  term **refuses to render** rather than writing a sentence with a hole in it,
+  as does any missing figure.
+- **No payment details ever go in an email body** — they reach the affiliate
+  on the attached invoice. There is a test for exactly this.
+- `SUBJECT` is a placeholder: her own sent subjects weren't in the saved Q2
+  output. Confirm it before the first send.
+
+Drafting is the same split creatorwise uses: `tools/draft_emails.py drafts`
+emits JSON, and a Claude session with the Superhuman connector calls
+`create_or_update_draft`. `draft_emails.py upload` POSTs an invoice's bytes
+straight from disk, so they never pass through the model — then confirm with
+`get_draft` that the attachment arrived. **Drafts, never sends.**
+
+## Getting the data onto the server
+
+`data/` is gitignored, so a deploy carries code and an empty volume.
+`tools/push_data.py` copies the database through `datasync.py`, never through
+GitHub. `SYNC_TOKEN` guards `/api/data/*` (503 when unset); `SYNC_URL` is the
+site's address. The tool refuses to send the token over plain http except to
+localhost — don't add a flag to skip that. A replacement database must pass
+`integrity_check` and contain the affiliatewise tables, and is copied in with
+SQLite's backup API so the other gunicorn worker's open handle stays valid.
+
+Re-run it after anything changes local data.
+
+## Deploy gotchas
+
+Inherited from creatorwise, where each of these cost a day:
+
+1. **Contextone clones from GitHub, not from your machine.** Always
+   `git push` first, then sync the remote workspace to your commit:
+   `contextone repo sync --project affiliatewise --ref main --commit $(git rev-parse HEAD)`
+2. **This repo must stay PUBLIC to be deployable.** Contextone's workspace git
+   fetch is unauthenticated; granting the GitHub App access is NOT the fix.
+3. **Docker layer caching** can serve old code after a successful deploy. Bump
+   `ARG BUILD_ID` in the `Dockerfile` to force a rebuild.
+4. **Never destroy a deployed instance** to fix it — the SQLite volume and SSL
+   certs are lost, and repeated recreates hit Let's Encrypt rate limits.
+   Redeploy in place.
+5. Deploy reports `status: degraded` / `unknown` even on a healthy instance.
+   Check `/healthz` and the logs instead.
+6. `contextone env` has **no `--project` flag** — variables are account-wide,
+   which is why this app's are prefixed `AFFILIATEWISE_`.
+
+## Conventions
+
+- Keep `db` defined in `models.py` and import it into `app.py` — not the
+  reverse, which creates a circular import.
+- `DATABASE_URL` is unset locally (falls back to `data/affiliatewise.db`) and
+  set to `sqlite:////app/data/affiliatewise.db` in production. Don't hardcode
+  either path.
+- Secrets never go in the repo. Add them as contextone env vars and reference
+  them as `${ENV.KEY}` in the infra file.
+- Validate infra changes with
+  `contextone infra validate --file .contextone/infra/app.yml` before deploying.
+- `expose`, `env` and `source_mounts` are siblings of `app:` in the infra
+  YAML, not nested inside it.

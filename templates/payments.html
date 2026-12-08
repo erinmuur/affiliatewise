@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Payments &mdash; Affiliatewise{% endblock %}
+{% block body %}
+
+<h1>Payments</h1>
+{% if not quarter %}
+  <p class="note">No quarter imported yet.</p>
+{% else %}
+  <p class="note">{{ quarter.label }}, as of {{ quarter.as_of | shortdate }}.
+    Only affiliates with a positive balance appear. A netted affiliate is paid
+    on the other row, never here.</p>
+
+  <div class="figures">
+    <div><span class="n">{{ total | money }}</span><span class="l">to pay</span></div>
+    <div><span class="n">{{ ready | money }}</span><span class="l">ready to send</span></div>
+    <div><span class="n">{{ rows | length }}</span><span class="l">affiliates</span></div>
+  </div>
+
+  <table class="list">
+    <thead><tr><th>Name</th><th class="r">Amount</th><th>Blocked by</th>
+      <th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><a class="who" href="{{ url_for('affiliate_page', affiliate_id=r.affiliate.id) }}">{{ r.affiliate.name }}</a>
+            {% if r.affiliate.self_invoices %}<span class="tag">own invoice</span>{% endif %}</td>
+        <td class="r owed">{{ r.amount | money }}</td>
+        <td>{% for b in r.affiliate.blockers %}<span class="tag warn">{{ b }}</span>{% endfor %}</td>
+        <td>{{ payment_labels.get(r.payment.status, r.payment.status) if r.payment else 'Upcoming' }}
+            {% if r.payment and r.payment.paid_on %}<span class="sub">{{ r.payment.paid_on | shortdate }}</span>{% endif %}</td>
+        <td>
+          <form method="post" action="{{ url_for('set_payment_status', affiliate_id=r.affiliate.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if r.payment and r.payment.status == 'paid' %}
+              <input type="hidden" name="status" value="pending">
+              <button type="submit">Mark unpaid</button>
+            {% else %}
+              <input type="hidden" name="status" value="paid">
+              <button type="submit">Mark paid</button>
+            {% endif %}
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endif %}
+
+{% endblock %}

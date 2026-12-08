@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ quarter.label }} &mdash; Affiliatewise{% endblock %}
+{% block body %}
+
+<h1>{{ quarter.label }}</h1>
+<p class="note">As of {{ quarter.as_of | shortdate }}, imported from
+  <code>{{ quarter.source }}</code> on {{ quarter.imported_at.date() | shortdate }}.</p>
+
+<div class="figures">
+  <div><span class="n">{{ quarter.to_be_paid_cents | money }}</span><span class="l">to pay</span></div>
+  <div><span class="n">{{ quarter.total_owed_cents | money }}</span><span class="l">net balance</span></div>
+  <div><span class="n">{{ quarter.total_earnings_cents | money }}</span><span class="l">earned</span></div>
+  <div><span class="n">{{ quarter.lifetime_revenue_cents | money }}</span><span class="l">revenue</span></div>
+</div>
+<p class="note">The two differ because overpaid affiliates carry a negative
+  balance forward rather than refunding it: we pay out the positive balances.</p>
+
+{% if disagreeing %}
+  <div class="card flag">
+    <h2>{{ disagreeing | length }} row(s) the spreadsheet computes differently</h2>
+    <p>Earnings less payouts isn't what the sheet's <em>Total Owed</em> column
+       says. Reported, never corrected &mdash; a netted pair is the usual
+       reason.</p>
+    <ul>
+      {% for s in disagreeing %}
+        <li><a href="{{ url_for('affiliate_page', affiliate_id=s.affiliate_id) }}">{{ s.affiliate.name }}</a>
+            &mdash; ours {{ s.owed_cents | money }}, sheet {{ s.reported_owed_cents | money }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+<table class="list">
+  <thead>
+    <tr>
+      <th>Name</th><th>Deal</th>
+      <th class="r">Revenue</th><th class="r">Eligible</th>
+      <th class="r">Earned</th><th class="r">Paid</th><th class="r">Owed</th>
+      <th class="r">Conv.</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for s in rows %}
+    <tr>
+      <td><a class="who" href="{{ url_for('affiliate_page', affiliate_id=s.affiliate_id) }}">{{ s.affiliate.name }}</a></td>
+      <td>{{ s.deal_pct | pct }} {{ s.deal_term | replace('_', ' ') }}</td>
+      <td class="r">{{ s.lifetime_revenue_cents | money }}</td>
+      <td class="r">{{ s.eligible_revenue_cents | money }}</td>
+      <td class="r">{{ s.total_earnings_cents | money }}</td>
+      <td class="r">{{ s.paid_to_date_cents | money }}</td>
+      <td class="r {{ 'owed' if s.owed_cents and s.owed_cents > 0 }}">{{ s.owed_cents | money }}</td>
+      <td class="r">{{ (s.conversion ~ '%') if s.conversion is not none else '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% endblock %}
