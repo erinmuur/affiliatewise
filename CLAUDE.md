@@ -207,6 +207,34 @@ SQLite's backup API so the other gunicorn worker's open handle stays valid.
 
 Re-run it after anything changes local data.
 
+## Deployed
+
+Live at **https://affiliatewise.infra.contextone.dev** since 2026-12-08.
+
+- contextone project `affiliatewise`, subdomain `affiliatewise`, **instance id
+  456** — that id is what `contextone infra logs --id 456 --service app`
+  wants.
+- Repo: `erinmuur/affiliatewise`, **public** (gotcha 2 below). `data/` is
+  gitignored, so a deploy carries code and an empty volume; the data goes up
+  separately with `tools/push_data.py --apply`.
+- Account-wide env vars: `AFFILIATEWISE_PASSWORD`,
+  `AFFILIATEWISE_SECRET_KEY`, `AFFILIATEWISE_SYNC_TOKEN`. The sync token has
+  to match the local `.env` — push_data.py authenticates with it.
+- The subdomain has its own certificate (issued 2026-12-08, renews Mar 2027)
+  and http redirects to https. If a certificate ever shows another app's name,
+  check whether the platform is issuing at all before redeploying, and never
+  `destroy` the instance to fix it.
+- `contextone` needs a login first (`contextone login`, OAuth in the browser);
+  without it `env` and `deploy` fail with "cannot read credentials.json".
+
+Redeploy in place:
+
+```
+git push && contextone repo sync --project affiliatewise --ref main --commit $(git rev-parse HEAD)
+contextone infra deploy --file .contextone/infra/app.yml --project affiliatewise --subdomain affiliatewise --ref main --commit $(git rev-parse HEAD)
+./venv/bin/python tools/push_data.py --apply
+```
+
 ## Deploy gotchas
 
 Inherited from creatorwise, where each of these cost a day:
