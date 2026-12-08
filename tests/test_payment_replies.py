@@ -129,6 +129,31 @@ class Mask(unittest.TestCase):
     def test_masking_never_returns_the_whole_number(self):
         self.assertNotIn("12345678901", pr.mask("Account: 12345678901"))
 
+    def test_an_iban_written_in_groups_is_masked(self):
+        """The old rule only caught a contiguous run of digits, so the first
+        European invoice printed its IBAN in full. Invented number."""
+        shown = pr.mask("IBAN : FR00 1111 2222 3333 4444 5555 666")
+        self.assertNotIn("1111", shown)
+        self.assertNotIn("3333", shown)
+        self.assertTrue(shown.startswith("IBAN : "), shown)
+
+    def test_a_grouped_account_number_is_masked(self):
+        self.assertNotIn("8888", pr.mask("Account: 7777 8888 9999"))
+
+    def test_a_swift_code_stays_readable(self):
+        """It names a bank branch, and Erin checks the details against it."""
+        self.assertIn("EXAMFRPP123", pr.mask("SWIFT: EXAMFRPP123"))
+
+    def test_a_quarter_label_is_not_mistaken_for_an_account(self):
+        self.assertEqual(pr.mask("Q3 2026 Affiliate Revenue"),
+                         "Q3 2026 Affiliate Revenue")
+
+    def test_eight_digits_in_groups_is_enough_to_mask(self):
+        for shape in ("7777 8888", "11-22-33-44", "FR00 1111 2222"):
+            with self.subTest(shape=shape):
+                digits = "".join(c for c in shape if c.isdigit())
+                self.assertNotIn(digits[:-4], pr.mask(shape))
+
 
 class FieldOrder(unittest.TestCase):
     """Erin's ask lists name, address and phone first, but people answer in

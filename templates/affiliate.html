@@ -7,6 +7,11 @@
   {{ a.email }}{% if a.url %} &middot; <code>{{ a.url }}</code>{% endif %}
   &middot; {{ a.deal_description }}
 </p>
+{% if a.extra_emails %}
+  <p class="sub">Also writes from
+    {% for extra in a.extra_emails %}{{ extra.address }}{% if not loop.last %},
+    {% endif %}{% endfor %}</p>
+{% endif %}
 
 {% if a.blockers %}
   <div class="card flag">

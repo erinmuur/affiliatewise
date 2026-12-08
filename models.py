@@ -106,6 +106,45 @@ class Affiliate(db.Model):
         "PayoutDetails", back_populates="affiliate",
         uselist=False, cascade="all, delete-orphan",
     )
+    extra_emails = db.relationship(
+        "AffiliateEmail", back_populates="affiliate",
+        cascade="all, delete-orphan", lazy="selectin",
+    )
+
+    # --- their addresses ---
+
+    @property
+    def addresses(self):
+        """Every address they write from, the primary first."""
+        out = [self.email]
+        for extra in self.extra_emails:
+            if extra.address not in out:
+                out.append(extra.address)
+        return out
+
+    @classmethod
+    def find_by_address(cls, address):
+        """The affiliate who uses this address, or None.
+
+        The primary wins outright, because `email` is unique and is what
+        every import keys on. A secondary only resolves when exactly one
+        affiliate holds it: two would be an ambiguity, and guessing which
+        of them to credit is how money reaches the wrong account.
+        """
+        wanted = (address or "").strip().lower()
+        if not wanted:
+            return None
+        primary = cls.query.filter_by(email=wanted).one_or_none()
+        if primary is not None:
+            return primary
+        owners = {r.affiliate_id: r.affiliate
+                  for r in AffiliateEmail.query.filter_by(address=wanted).all()}
+        if len(owners) > 1:
+            raise LookupError(
+                f"{wanted} is on file for {len(owners)} affiliates: "
+                + ", ".join(sorted(a.name for a in owners.values()))
+            )
+        return next(iter(owners.values()), None)
 
     # --- their deal ---
 
@@ -232,6 +271,40 @@ class Affiliate(db.Model):
 
     def __repr__(self):
         return f"<Affiliate {self.id} {self.name!r}>"
+
+
+class AffiliateEmail(db.Model):
+    """Another address one affiliate writes from.
+
+    `Affiliate.email` stays the single unique primary and the key every
+    import matches on; this holds the extras, so a reply or an invoice from
+    a second address still resolves to the right person (Erin, 2026-12-08:
+    one affiliate writes from two different providers).
+
+    Unique per (affiliate, address). An address already held by a different
+    affiliate is never reassigned -- that is a conflict to report, the same
+    rule the importers follow. Adding a third address is a row, not a
+    migration.
+    """
+
+    __tablename__ = "affiliate_emails"
+    __table_args__ = (
+        db.UniqueConstraint("affiliate_id", "address", name="uq_affiliate_address"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    affiliate_id = db.Column(db.Integer, db.ForeignKey("affiliates.id"),
+                             nullable=False, index=True)
+    # Lowercased on the way in, like the primary.
+    address = db.Column(db.String(320), nullable=False, index=True)
+    # Where it came from, e.g. "Erin, 2026-12-08".
+    note = db.Column(db.String(200))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    affiliate = db.relationship("Affiliate", back_populates="extra_emails")
+
+    def __repr__(self):
+        return f"<AffiliateEmail {self.address}>"
 
 
 class Quarter(db.Model):

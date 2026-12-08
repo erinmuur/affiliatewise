@@ -75,9 +75,38 @@ PAYPAL_INLINE = re.compile(
 PROCESSED = "payment-replies.json"
 
 
+# A number as it might be written: optional country letters, then digits in
+# one run or in groups separated by spaces or hyphens.
+_NUMBERISH = re.compile(r"[A-Za-z]{0,2}\d(?:[\d \-]*\d)?")
+
+
 def mask(text):
-    """Every run of 5+ digits down to its last four, for printing."""
-    return re.sub(r"\d{5,}", lambda m: "•" * 4 + m.group()[-4:], text or "")
+    """Account identifiers down to their last four digits, for printing.
+
+    Two shapes, because the first European invoice exposed the gap: a
+    contiguous run of five or more digits, and digits written in groups --
+    an IBAN as "FR00 1111 2222 3333 ..." -- where eight or more add up
+    across the groups. The old rule only caught the first, so an IBAN
+    printed in full.
+
+    Six digits or fewer in groups stay readable: that is a sort code
+    (09-01-28) or a quarter ("Q3 2026"), not an account. A SWIFT/BIC has
+    too few digits to match at all, which is right -- it identifies a bank
+    branch, and Erin needs to see it to check the details are the ones she
+    meant.
+
+    This is only ever used for a preview a person reads. Nothing here makes
+    it safe to log, export or email a value: don't.
+    """
+    def hide(match):
+        token = match.group()
+        digits = re.sub(r"\D", "", token)
+        longest = max((len(run) for run in re.findall(r"\d+", token)), default=0)
+        if longest >= 5 or len(digits) >= 8:
+            return "•" * 4 + digits[-4:]
+        return token
+
+    return _NUMBERISH.sub(hide, text or "")
 
 
 def strip_quoted(body):
@@ -225,9 +254,13 @@ def cmd_record(args):
     from models import Affiliate, PayoutDetails, db
 
     body = sys.stdin.read()
-    affiliate = Affiliate.query.filter_by(
-        email=args.email.strip().lower()
-    ).one_or_none()
+    # Any address they write from, not just the primary: one affiliate
+    # replies from a second one (models.AffiliateEmail).
+    try:
+        affiliate = Affiliate.find_by_address(args.email)
+    except LookupError as clash:
+        print(f"held: {clash}")
+        return 1
     if affiliate is None:
         print(f"held: {args.email} is not an affiliate on file")
         return 1

@@ -234,6 +234,48 @@ emits JSON, and a Claude session with the Superhuman connector calls
 straight from disk, so they never pass through the model — then confirm with
 `get_draft` that the attachment arrived. **Drafts, never sends.**
 
+## More than one address
+
+`Affiliate.email` is the single unique primary and what every import keys
+on. Some affiliates also write from a second address, so the extras live in
+`affiliate_emails` (`models.AffiliateEmail`) and `Affiliate.find_by_address`
+reads both — the primary wins outright, and a secondary resolves only when
+exactly one affiliate holds it. Two would be an ambiguity, and guessing
+which to credit is how money reaches the wrong account.
+
+`tools/affiliate_emails.py add --affiliate PRIMARY --address NEW` records
+one (dry run unless `--apply`). An address already held by a different
+affiliate is refused, not moved: that is a conflict for a person to settle.
+`payment_replies.py record` takes any of an affiliate's addresses, which is
+the point — the first second address arrived on an invoice sent from it.
+Adding a third is a row, not a migration.
+
+The profile page lists the extras under the primary.
+
+## Masking a preview
+
+`payment_replies.mask` exists so a person can check what was captured
+without the value being printed in full. It once masked only a contiguous
+run of five or more digits, which is every US account number — and **the
+first European invoice printed its IBAN in full**, because an IBAN is
+written in groups of four. It now also masks digits that add up to eight or
+more across groups separated by spaces or hyphens.
+
+Six digits or fewer in groups stay readable on purpose: that is a sort code
+or a quarter label, not an account. A SWIFT/BIC has too few digits to match,
+which is right — it names a bank branch and Erin checks the details against
+it.
+
+Two things this does not make safe. **Never print an invoice's text past the
+billing block**: reading one with `tools/pdf_text` and cutting on a line
+starting `Readwise.io` failed where PDFKit merged that text with the
+adjacent column, and the output ran into the bank details. And **never put a
+real number in a test or a docstring** — the examples here are invented. A
+guard stopped a real IBAN going into a test file in this public repo.
+
+PDF extraction also brings noise: one invoice's SWIFT line arrived with a
+closing bracket that had no opening one. Check the preview before `--apply`.
+
 ## How an invoice prints an address
 
 Erin's layout (2026-12-08): the street, then the suite or apartment on a line
