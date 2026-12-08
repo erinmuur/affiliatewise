@@ -117,7 +117,7 @@ def latest_quarter():
 # --- the dashboard ------------------------------------------------------------
 
 SORTS = {
-    "owed": "what we owe, most first",
+    "owed": "owed, most first",
     "name": "name",
     "earnings": "total earnings",
     "paid": "paid to date",

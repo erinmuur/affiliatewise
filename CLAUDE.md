@@ -226,6 +226,41 @@ Inherited from creatorwise, where each of these cost a day:
 6. `contextone env` has **no `--project` flag** — variables are account-wide,
    which is why this app's are prefixed `AFFILIATEWISE_`.
 
+## Design
+
+The UI follows the **Bookwise** design system (Erin's call, 2026-12-08) —
+`/readwise-frontend:design-system bookwise`. Read `bookwise/DESIGN.md` and
+`bookwise/tokens.md` before changing anything visual.
+
+- **Every colour is a semantic token**, declared once in `:root` at the top of
+  `static/app.css` with a `prefers-color-scheme: dark` block beside it. No hex
+  appears below that block — there's a grep for it in the file's header
+  comment. Dark mode is mandatory, not a nicety: check both before calling any
+  UI work done.
+- **Shadow or border, never both.** Every Bookwise shadow tier carries its own
+  1px ring, so panels here are flat with `component/panel/border`.
+- **One accent per surface.** Orange is for links and the single primary
+  action. Money is emphasised with weight, never colour — otherwise a table
+  carries orange, emerald and yellow at once. Don't "improve" the owed column
+  by making it green.
+- **Only the web type ladder: 10, 11, 12, 14, 16, 20px.** Any other size is a
+  violation. This is why the figure tiles top out at 20px — the web ladder has
+  no display size, unlike the mobile one.
+- Cards 20px radius, buttons and single-line inputs 48px pills, textareas
+  20px. Plus Jakarta Sans, loaded from Google Fonts with a system fallback.
+- **Never say "we" in UI copy.** This does *not* apply to the payout emails in
+  `outreach.py` — those are Erin's words to affiliates, reproduced verbatim,
+  and must not be rewritten to satisfy a UI rule.
+
+Three places the system didn't cover, decided here and worth raising if it
+grows: `feedback/warning` is defined as a colour against the page, not against
+`feedback/warning-surface`, so a yellow-on-yellow badge is unreadable — the
+blocker tags put the warning colour on the edge and keep `text/primary` for
+the text. `component/button/neutral/subtle/text` gives `#7b7a79` for both
+modes but refs `text/secondary`, whose dark value is `#878684`; the ref wins.
+And monospace isn't in the Bookwise stack at all, so it's kept for literal
+identifiers (`code`) only, never for prose.
+
 ## Conventions
 
 - Keep `db` defined in `models.py` and import it into `app.py` — not the

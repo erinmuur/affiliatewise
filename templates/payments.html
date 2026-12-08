@@ -6,9 +6,8 @@
 {% if not quarter %}
   <p class="note">No quarter imported yet.</p>
 {% else %}
-  <p class="note">{{ quarter.label }}, as of {{ quarter.as_of | shortdate }}.
-    Only affiliates with a positive balance appear. A netted affiliate is paid
-    on the other row, never here.</p>
+  <p class="note">As of {{ quarter.as_of | shortdate }}. Only affiliates with
+    a positive balance appear; a netted affiliate is paid on the other row.</p>
 
   <div class="figures">
     <div><span class="n">{{ total | money }}</span><span class="l">to pay</span></div>
@@ -33,10 +32,10 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if r.payment and r.payment.status == 'paid' %}
               <input type="hidden" name="status" value="pending">
-              <button type="submit">Mark unpaid</button>
+              <button class="small" type="submit">Mark unpaid</button>
             {% else %}
               <input type="hidden" name="status" value="paid">
-              <button type="submit">Mark paid</button>
+              <button class="small" type="submit">Mark paid</button>
             {% endif %}
           </form>
         </td>

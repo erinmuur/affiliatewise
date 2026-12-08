@@ -12,8 +12,8 @@
   <div><span class="n">{{ quarter.total_earnings_cents | money }}</span><span class="l">earned</span></div>
   <div><span class="n">{{ quarter.lifetime_revenue_cents | money }}</span><span class="l">revenue</span></div>
 </div>
-<p class="note">The two differ because overpaid affiliates carry a negative
-  balance forward rather than refunding it: we pay out the positive balances.</p>
+<p class="note">Overpaid affiliates carry a negative balance forward, so
+  only positive balances are paid out.</p>
 
 {% if disagreeing %}
   <div class="card flag">

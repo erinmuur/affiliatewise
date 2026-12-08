@@ -40,8 +40,8 @@
   <section class="card">
     <h2>Payment details</h2>
     {% if a.payout and a.payout.bank_details %}
-      <p class="note">Bank details are shown masked. The full value is in the
-         form below and on a generated invoice &mdash; nowhere else.</p>
+      <p class="note">Masked. The full value is in the form below and on a
+         generated invoice &mdash; nowhere else.</p>
       <dl>
         <dt>Billing name</dt><dd>{{ a.payout.billing_name or '—' }}</dd>
         <dt>Payee</dt><dd>{{ a.payout.payee or '—' }}</dd>
@@ -68,7 +68,7 @@
         <label>Last invoice number
           <input name="last_invoice_number" inputmode="numeric"
                  value="{{ a.payout.last_invoice_number or '' if a.payout }}"></label>
-        <button type="submit">Save</button>
+        <button class="primary" type="submit">Save</button>
       </form>
     </details>
 
@@ -85,8 +85,8 @@
   <section class="card">
     <h2>Payout email</h2>
     {% if email %}
-      <p class="note">Template: <code>{{ email.kind }}</code>. Nothing is sent
-        from here &mdash; this is drafted into Superhuman for you to send.</p>
+      <p class="note">Template: <code>{{ email.kind }}</code>. Drafted into
+        Superhuman for you to send &mdash; nothing is sent from here.</p>
       <p class="sub">Subject: {{ email.subject }}</p>
       <pre class="email">{{ email.body }}</pre>
     {% elif email_error %}

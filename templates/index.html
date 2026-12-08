@@ -14,9 +14,9 @@
     <div><span class="n">{{ quarter.total_earnings_cents | money }}</span>
          <span class="l">earned all time</span></div>
   </div>
-  <p class="note">Figures as of {{ quarter.as_of | shortdate }} ({{ quarter.label }}).
-    &ldquo;To pay&rdquo; counts the positive balances only &mdash; an overpaid
-    affiliate carries the difference forward.</p>
+  <p class="note">As of {{ quarter.as_of | shortdate }}. &ldquo;To pay&rdquo;
+    counts positive balances only &mdash; an overpaid affiliate carries the
+    difference forward.</p>
 {% else %}
   <p class="note">No quarter imported yet. Run
      <code>importer.py &lt;summary report&gt;.csv --apply</code>.</p>
