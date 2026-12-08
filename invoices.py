@@ -124,6 +124,39 @@ def _is_city_line(line):
     return bool(m and m.group(1) in US_STATES)
 
 
+# How much of an address line fits the template's column. Measured from a
+# rendered invoice: 42 characters fit, so 40 leaves room for wider glyphs.
+ADDRESS_WIDTH = 40
+
+
+def _wrap_at_commas(line, width=ADDRESS_WIDTH):
+    """Break one over-long line at its commas, packing greedily.
+
+    Two addresses on file are single-line Taiwanese ones. Left whole they
+    wrapped wherever the column ran out -- mid-township in one case. Broken
+    at commas they come out as street, then district and city, then country.
+
+    A line that fits, or has no comma to break at, is returned untouched: a
+    break invented mid-phrase would be this function guessing at an address
+    convention it can't read.
+    """
+    if len(line) <= width or "," not in line:
+        return [line]
+
+    out, current = [], ""
+    for part in [p.strip() for p in line.split(",") if p.strip()]:
+        if not current:
+            current = part
+        elif len(current) + 2 + len(part) <= width:
+            current = f"{current}, {part}"
+        else:
+            out.append(current)
+            current = part
+    if current:
+        out.append(current)
+    return out or [line]
+
+
 def address_lines(address):
     """An address as the invoice should print it, line by line.
 
@@ -134,11 +167,15 @@ def address_lines(address):
     **Only a US address is rearranged**, and only when the state and ZIP at
     the end are unmistakable. Of the 28 addresses on file, 18 are already
     written on several lines and 13 are not US at all -- Taiwan, the
-    Netherlands, Brazil, Ukraine, Hong Kong -- and none of those has a
-    street/unit/city-state-ZIP shape to be rearranged into. Anything that
-    doesn't match is returned exactly as stored, which is the rule the rest
-    of this project uses for payment details: recognise it, or leave it
-    alone; never guess.
+    Netherlands, Brazil, Ukraine -- and none of those has a
+    street/unit/city-state-ZIP shape to be rearranged into. Those are never
+    reordered, which is the rule the rest of this project uses for payment
+    details: recognise it, or leave it alone; never guess.
+
+    A line too long for the column is broken at its commas (Erin, 2026-12-08)
+    so it breaks somewhere meaningful instead of wherever the text ran out.
+    That is a change of line breaks only -- every part keeps its place, and
+    nothing is added, dropped or reordered.
     """
     lines = [l.strip() for l in (address or "").splitlines() if l.strip()]
     if not lines:
@@ -158,7 +195,12 @@ def address_lines(address):
         else:
             final.append(line)
     # A line-ending comma is punctuation the next line already supplies.
-    return [l.rstrip(" ,") for l in final if l.rstrip(" ,")]
+    tidied = [l.rstrip(" ,") for l in final if l.rstrip(" ,")]
+
+    wrapped = []
+    for line in tidied:
+        wrapped.extend(_wrap_at_commas(line))
+    return wrapped
 
 
 def spec(affiliate, quarter, number=None, issued_on=None):

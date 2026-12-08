@@ -102,11 +102,19 @@ class SecondaryUnit(unittest.TestCase):
         )
 
 
-class LeftAlone(unittest.TestCase):
+def segments(text):
+    """The comma-separated parts of an address, in order, however it is
+    broken into lines. Wrapping may move the line breaks; it must never
+    move, drop or add a part."""
+    joined = ", ".join(text if isinstance(text, list) else [text])
+    return [p.strip() for p in joined.split(",") if p.strip()]
+
+
+class NotReordered(unittest.TestCase):
     """13 of the addresses on file are not US addresses, and none of them has
-    a street / unit / city-state-ZIP shape to be rearranged into. Mangling one
-    puts a wrong address on an invoice, so anything unrecognised is returned
-    as it was stored."""
+    a street / unit / city-state-ZIP shape to be rearranged into. A long one
+    is broken at its commas to fit the column, but the parts keep their order
+    exactly -- a reordered address on an invoice is a wrong address."""
 
     FOREIGN = [
         "No. 12-3, Example Rd., Example Township, Example County 000000, Taiwan (R.O.C.)",
@@ -116,18 +124,50 @@ class LeftAlone(unittest.TestCase):
         "Example Mansion, 12 Example Road, Example Shing, Exampleland, 00000",
         "Building 11, Flat 123 Example Street, 00000 Kyiv, Ukraine",
         "1-2-345 Example Li Example Road, Example District  Example, China",
+        "12B, F Street, Lot. Example, Santa Example. Example-AL. 00000-000",
     ]
 
-    def test_a_foreign_address_is_returned_unchanged(self):
+    def test_every_part_survives_in_its_original_order(self):
         for address in self.FOREIGN:
             with self.subTest(address=address[:28]):
+                self.assertEqual(segments(invoices.address_lines(address)),
+                                 segments(address))
+
+    def test_a_short_foreign_address_is_not_broken_up_at_all(self):
+        """Only a line too long for the column is wrapped."""
+        for address in ("Example Rd 1, 0000 Exampleton",
+                        "11 Example Way, North Example EX1 2EX"):
+            with self.subTest(address=address):
                 self.assertEqual(invoices.address_lines(address), [address])
 
-    def test_a_brazilian_state_is_not_read_as_a_us_one(self):
-        """"Example-AL. 00000-000" has two capitals and five digits, and is
-        a Brazilian state. The full stop after it is what gives it away."""
-        address = "12B, F Street, Lot. Example, Santa Example. Example-AL. 00000-000"
+    def test_a_long_taiwanese_address_breaks_into_street_city_country(self):
+        self.assertEqual(
+            invoices.address_lines(
+                "No. 123-4, Exampling Rd., Example Township, "
+                "Example County 000000, Taiwan (R.O.C.)"),
+            ["No. 123-4, Exampling Rd.",
+             "Example Township, Example County 000000",
+             "Taiwan (R.O.C.)"],
+        )
+
+    def test_no_line_is_wider_than_the_column(self):
+        for address in self.FOREIGN:
+            for line in invoices.address_lines(address):
+                with self.subTest(line=line):
+                    self.assertLessEqual(len(line), invoices.ADDRESS_WIDTH)
+
+    def test_a_long_line_with_no_comma_is_left_whole(self):
+        """There is nowhere to break it that isn't a guess."""
+        address = "Flat 123 Example Street Example District Exampleton"
         self.assertEqual(invoices.address_lines(address), [address])
+
+    def test_a_brazilian_state_is_not_read_as_a_us_one(self):
+        """Two capitals and five digits look like a state and a ZIP. The full
+        stop after it is what gives it away."""
+        lines = invoices.address_lines(
+            "12B, F Street, Lot. Example, Santa Example. Example-AL. 00000-000")
+        self.assertTrue(lines[-1].endswith("00000-000"))
+        self.assertNotIn(", AL ", " | ".join(lines))
 
     def test_an_unknown_two_letter_code_is_not_a_state(self):
         address = "1 Example Street, Example ZZ 12345"

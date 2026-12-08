@@ -264,8 +264,20 @@ What makes a match unmistakable:
   `Springfield IL, 62701` on its own line come out as `Springfield, IL
   62701`.
 
+A line too long for the column is broken at its commas (`_wrap_at_commas`,
+Erin, 2026-12-08), packed greedily to `ADDRESS_WIDTH`. Two Taiwanese
+addresses are stored on one line and used to wrap wherever the text ran
+out — mid-township in one. At commas they come out as street, then district
+and city, then country. This moves line breaks only: a test asserts every
+comma-separated part keeps its place, and across the 28 addresses on file
+the only word-level change is the ZIP+4 join. A line with no comma is left
+whole, since any break would be invented.
+
 Two affiliates on file have **no address at all**, so their invoices print an
 empty block. `can_issue` only requires a billing name and bank details.
+Their Q3 drafts are held at Erin's word (2026-12-08) rather than sent with
+an empty block; nothing is recorded against them, so a later run drafts
+them again once an address arrives.
 
 ## Payment details by email
 
