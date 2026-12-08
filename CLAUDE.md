@@ -180,32 +180,53 @@ LibreOffice, so the invoices look exactly like the ones she has been sending.
   else is reported with the reason, never skipped silently.
 - **Nothing prints an invoice's contents**, in the terminal or in a log.
 
-## The three payout emails
+## The four affiliate emails
 
-`outreach.py` holds Erin's wording, taken from her Q2 2026 run, with the
-figures parameterised. `Affiliate.email_kind` picks one:
+`outreach.py` holds Erin's wording, given verbatim on 2026-12-08, with the
+figures parameterised. `Affiliate.email_kind` picks one of the first three:
 
 | kind | when | the ask |
 |---|---|---|
 | `have_payment_details` | details on file | confirm the attached invoice |
-| `need_payment_details` | no details | send bank details (6 bullets) |
+| `need_payment_details` | no details | send bank details (6 lines, no bullets) |
 | `generates_own_invoice` | they raise their own | send us an invoice for $X |
+
+`outreach.thanks()` is the fourth: the reply once the details arrive, with
+their invoice attached, CC `FINANCE_CC` — meghan@readwise.io,
+**eric@undeferred.io** (not readwise.io) and readwise@bill.com. A PayPal
+payee's copy says "processed for you **via PayPal** ASAP"; a bank payee's
+says it unqualified. `PayoutDetails.is_paypal` decides, by searching the free
+text case-insensitively — the Q3 file spells it `PAYPAL:`, `Paypal:` and
+`PayPal:`, and one row is a paypal.me link rather than an address.
+
+Subjects: `Readwise Q3 affiliate payout` for the quarterly three, except a
+first-time payee needing details, who gets `Your first Readwise affiliate
+payment`.
 
 - A self-invoicer gets their email **whether or not** we hold their details —
   we're asking for a document, not confirming ours.
-- The greeting differs: "hope you're well!" for someone we've paid,
-  "this is Erin from Readwise!" for someone we're asking details from.
-- The deduction sentence ("Deducting previous payouts of X…") appears **only**
-  when they've been paid before; for a first-time payee the earnings figure
-  already is the balance.
-- Deal term wording: lifetime → "for the lifetime of the user", year 1 → "for
-  the first year", first 2 years → "for the first two years". An unrecorded
-  term **refuses to render** rather than writing a sentence with a hole in it,
-  as does any missing figure.
-- **No payment details ever go in an email body** — they reach the affiliate
-  on the attached invoice. There is a test for exactly this.
-- `SUBJECT` is a placeholder: her own sent subjects weren't in the saved Q2
-  output. Confirm it before the first send.
+- The greeting differs: "hope everything is going well in your world :)" for
+  everyone except a first-time payee being asked for details, who gets "this
+  is Erin here at Readwise!".
+- **"Your first Readwise affiliate payment" is only true for a first-timer.**
+  Three of the ten who needed details at Q3 2026 had been paid before (one
+  $1,579), because earlier quarters ran outside this tool. `_first_payment`
+  splits them: template 3's ask, templates 1-2's framing, including the
+  deduction sentence and the "$100 threshold" line left out. Don't collapse
+  this back into one template.
+- The deduction sentence appears **only** when they've been paid before; for
+  a first-time payee the earnings figure already is the balance.
+- **"for the first {X} years" in her template is a fill-in-by-hand
+  placeholder**, not something to render literally — a lifetime deal has no
+  number of years. `deals.phrase` reproduces what she actually sent: "for the
+  lifetime of the user", "for the first year", "for the first two years". An
+  unrecorded term **refuses to render** rather than writing a sentence with a
+  hole in it, as does any missing figure.
+- **No payment details ever go in an email body** — not in the quarterly
+  three and not in the thank-you reply, which is the easiest place to leak
+  them because it is sent the moment they arrive. Tests cover both.
+- "happy holidays!" in the thank-you reply is Erin's wording and is seasonal;
+  it will want changing in the new year.
 
 Drafting is the same split creatorwise uses: `tools/draft_emails.py drafts`
 emits JSON, and a Claude session with the Superhuman connector calls

@@ -388,6 +388,22 @@ class PayoutDetails(db.Model):
         )
 
     @property
+    def is_paypal(self):
+        """Whether this affiliate is paid by PayPal rather than bank transfer.
+
+        Read from the free text, because that is where it arrives — the Q3
+        file spells it "PAYPAL:", "Paypal:" and "PayPal:", and one row is a
+        paypal.me link rather than an address, so the match is a
+        case-insensitive search and nothing narrower.
+
+        It only changes a sentence in the thank-you reply. Nothing pays out
+        on it.
+        """
+        import re
+
+        return bool(re.search(r"paypal", self.bank_details or "", re.I))
+
+    @property
     def masked_bank_details(self):
         """The details with every long digit run reduced to its last four.
 

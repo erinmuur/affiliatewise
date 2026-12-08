@@ -23,8 +23,9 @@ class Rendering(AppCase):
         self.db.session.flush()
 
         subject, body = outreach.render(a, self.q)
-        self.assertIn("Q3 2026", subject)
-        self.assertTrue(body.startswith("Hey Kim, hope you're well!"))
+        self.assertEqual(subject, "Readwise Q3 affiliate payout")
+        self.assertTrue(body.startswith(
+            "Hey Kim, hope everything is going well in your world :)"))
         self.assertIn("162 sign-ups", body)
         self.assertIn("43 have converted to customers (27%)", body)
         self.assertIn("$5,617 in revenue to date", body)
@@ -42,10 +43,11 @@ class Rendering(AppCase):
         self.db.session.flush()
 
         _, body = outreach.render(a, self.q)
-        self.assertTrue(body.startswith("Hey Lee, this is Erin from Readwise!"))
+        self.assertTrue(body.startswith(
+            "Hey Lee, this is Erin here at Readwise!"))
         self.assertIn("30% affiliate share for the first year", body)
         self.assertIn("can you please send back your banking information?", body)
-        self.assertIn("* Routing #", body)
+        self.assertIn("\nRouting #", body)
 
     def test_no_prior_payouts_means_no_deduction_sentence(self):
         a = self.affiliate("Lee Newcomer", pct=30)
@@ -104,6 +106,100 @@ class NoSecretsInEmails(AppCase):
         self.assertTrue(outreach.wants_invoice_attached("have_payment_details"))
         self.assertFalse(outreach.wants_invoice_attached("need_payment_details"))
         self.assertFalse(outreach.wants_invoice_attached("generates_own_invoice"))
+
+    def test_the_thank_you_reply_carries_no_payment_details_either(self):
+        """It is sent precisely because the details just arrived, so this is
+        the easiest place to leak them."""
+        a = self.affiliate("Pat Private", pct=50, term="lifetime")
+        self.payout(a, "Pat Private")
+        self.db.session.flush()
+
+        body, _ = outreach.thanks(a)
+        self.assertNotIn("1234567890", body)
+        self.assertNotIn(TEST_ROUTING, body)
+        self.assertNotIn("Test Bank", body)
+
+
+class FirstPayment(AppCase):
+    """Template 3's wording is only true for someone who has never been paid.
+    Three of the ten who need details at Q3 2026 have been paid before."""
+
+    def test_a_first_timer_gets_the_first_payment_subject(self):
+        q = self.quarter()
+        a = self.affiliate("New Person", pct=50, term="year_1")
+        self.statement(a, q, earnings=20000, paid=0)
+        self.db.session.flush()
+
+        subject, body = outreach.render(a, q)
+        self.assertEqual(subject, "Your first Readwise affiliate payment")
+        self.assertIn("this is Erin here at Readwise!", body)
+        self.assertIn("reached the $100 threshold", body)
+        self.assertNotIn("Deducting previous payouts", body)
+
+    def test_someone_paid_before_is_not_told_it_is_their_first(self):
+        q = self.quarter()
+        a = self.affiliate("Known Person", pct=50, term="year_1")
+        self.statement(a, q, earnings=20000, paid=15000)
+        self.db.session.flush()
+
+        subject, body = outreach.render(a, q)
+        self.assertEqual(subject, "Readwise Q3 affiliate payout")
+        self.assertNotIn("first", subject.lower())
+        self.assertNotIn("threshold", body)
+        self.assertIn("Deducting previous payouts", body)
+        # still the ask that gets their details
+        self.assertIn("send back your banking information", body)
+
+    def test_the_quarterly_subject_is_the_short_quarter(self):
+        q = self.quarter(label="Q3 2026")
+        a = self.affiliate("Paid Person", pct=50, term="lifetime")
+        self.payout(a, "Paid Person")
+        self.statement(a, q, earnings=20000, paid=15000)
+        self.db.session.flush()
+        self.assertEqual(outreach.render(a, q)[0],
+                         "Readwise Q3 affiliate payout")
+
+
+class ThankYouReply(AppCase):
+    def test_paypal_payee_is_told_so(self):
+        a = self.affiliate("Pay Pal", pct=50, term="lifetime")
+        self.payout(a, "Pay Pal", bank_details="PayPal: pay@example.com")
+        self.db.session.flush()
+
+        body, _ = outreach.thanks(a)
+        self.assertIn("processed for you via PayPal ASAP", body)
+
+    def test_bank_payee_gets_the_sentence_unqualified(self):
+        a = self.affiliate("Bank Person", pct=50, term="lifetime")
+        self.payout(a, "Bank Person")
+        self.db.session.flush()
+
+        body, _ = outreach.thanks(a)
+        self.assertIn("processed for you ASAP", body)
+        self.assertNotIn("PayPal", body)
+
+    def test_paypal_is_matched_however_it_is_spelled(self):
+        """The Q3 file has PAYPAL:, Paypal: and PayPal:, and one paypal.me
+        link rather than an address."""
+        for spelling in ("PAYPAL: a@example.com", "Paypal: b@example.com",
+                         "PayPal: c@example.com",
+                         "https://www.paypal.com/ncp/payment/XYZ"):
+            with self.subTest(spelling=spelling):
+                a = self.affiliate(f"Person {spelling[:6]}",
+                                   email=f"{abs(hash(spelling))}@example.com",
+                                   pct=50, term="lifetime")
+                self.payout(a, "Someone", bank_details=spelling)
+                self.db.session.flush()
+                self.assertTrue(a.payout.is_paypal)
+
+    def test_finance_team_is_copied(self):
+        a = self.affiliate("Anyone", pct=50, term="lifetime")
+        self.payout(a, "Anyone")
+        self.db.session.flush()
+
+        _, cc = outreach.thanks(a)
+        self.assertEqual(cc, ["meghan@readwise.io", "eric@undeferred.io",
+                              "readwise@bill.com"])
 
 
 if __name__ == "__main__":
