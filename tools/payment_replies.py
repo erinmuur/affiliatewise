@@ -1,0 +1,357 @@
+#!/usr/bin/env python
+"""Turn an affiliate's emailed reply into their payment details, invoice and
+thank-you draft.
+
+Driven by the daily `affiliatewise-payments` task, which finds the replies in
+Superhuman and pipes each body in here. The three steps Erin asked for:
+
+    awaiting   who has been emailed and still owes us details
+    record     one reply -> PayoutDetails (+ their invoice)
+    thanks     the reply drafts, as JSON for the Superhuman connector
+
+**The banking block is stored verbatim, never parsed into columns.** The 32
+rows already on file arrive in 29 different shapes — "Account #", "Account
+Number", "Account:", IBAN and BIC, a UK sort code, a Hong Kong branch code,
+an intermediary bank, three spellings of PayPal and one paypal.me link. Any
+attempt to split those into fields would eventually put a BIC where a routing
+number goes, and the invoice prints the block as it came. So this tool finds
+where the banking block starts and keeps the rest as written.
+
+That is also why the model never retypes anything: the reply body is piped in
+on stdin and the digits go from the pipe to the database without being
+rewritten. A wrong digit here is money sent to the wrong account.
+
+Nothing is written without `--apply`, and the preview masks every long digit
+run. Nothing is ever sent: `thanks` emits drafts.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import invoices  # noqa: E402
+import money  # noqa: E402
+import outreach  # noqa: E402
+
+# Where a banking block starts. Deliberately broad on the left and anchored at
+# a line start, because these arrive as a labelled block under the prose.
+BANK_CUES = re.compile(
+    r"^\s*(?:"
+    r"bank(?:\s*name)?\b|account\b|acct\b|routing\b|iban\b|bic\b|swift\b"
+    r"|sort\s*code\b|branch\s*code\b|paypal\b|beneficiary\b|payee\b"
+    r")",
+    re.I,
+)
+# A line that is only a label we asked for, with no value yet.
+FIELD = {
+    "name": re.compile(r"^\s*(?:full\s*)?name\b[^:]*:?\s*(.*)$", re.I),
+    "address": re.compile(r"^\s*(?:personal\s*or\s*business\s*)?address\b[^:]*:?\s*(.*)$", re.I),
+    "phone": re.compile(r"^\s*(?:personal\s*or\s*business\s*)?phone\b[^:]*:?\s*(.*)$", re.I),
+}
+# Where the quoted original begins.
+QUOTED = re.compile(
+    r"^\s*(?:>|On .+ wrote:|-+\s*Original Message|From:\s|_{5,})", re.I
+)
+# PayPal often arrives mid-sentence rather than as a labelled block --
+# "Easiest is PayPal: jo@example.com" -- so it gets its own fallback. It
+# needs an address or a paypal.me link after it, so "I don't use PayPal"
+# doesn't match.
+# A paypal.me or paypal.com payment link stands on its own -- the word
+# "paypal" is inside the URL, so it needs no label in front of it.
+PAYPAL_LINK = re.compile(
+    r"(https?://(?:www\.)?paypal\.(?:me|com)/\S+)", re.I
+)
+PAYPAL_INLINE = re.compile(
+    r"pay\s*pal\b[^\n]{0,24}?[:\s]\s*([\w.+-]+@[\w.-]+\.\w+)", re.I
+)
+PROCESSED = "payment-replies.json"
+
+
+def mask(text):
+    """Every run of 5+ digits down to its last four, for printing."""
+    return re.sub(r"\d{5,}", lambda m: "•" * 4 + m.group()[-4:], text or "")
+
+
+def strip_quoted(body):
+    """The affiliate's own words: everything above the quoted original."""
+    out = []
+    for line in (body or "").splitlines():
+        if QUOTED.match(line):
+            break
+        out.append(line)
+    return "\n".join(out)
+
+
+def parse(body):
+    """{name, address, phone, bank_details} from one reply, or {} if it has
+    no recognisable banking block.
+
+    Returning nothing is the right answer for "thanks, will send Monday" — a
+    held reply is reported, never guessed at.
+    """
+    unquoted = strip_quoted(body)
+    lines = [l.rstrip() for l in unquoted.splitlines()]
+    start = next((i for i, l in enumerate(lines) if BANK_CUES.match(l)), None)
+    if start is None:
+        # No labelled block. A PayPal address written into a sentence is
+        # still complete payment details, and 8 of the 32 on file are PayPal.
+        for pattern in (PAYPAL_LINK, PAYPAL_INLINE):
+            hit = pattern.search(unquoted)
+            if hit:
+                return {"bank_details": f"PayPal: {hit.group(1)}"}
+        return {}
+
+    found = {}
+    for i, line in enumerate(lines[:start]):
+        for key, pattern in FIELD.items():
+            if key in found:
+                continue
+            m = pattern.match(line)
+            if m:
+                value = m.group(1).strip()
+                # "Full Name associated with bank account" on its own line
+                # means the value is on the next one.
+                if not value and i + 1 < start:
+                    value = lines[i + 1].strip()
+                if value:
+                    found[key] = value
+
+    block = [l for l in lines[start:] if l.strip()]
+    # Drop a trailing sign-off ("Thanks!", "Best, Jo") that follows the block.
+    while block and len(block[-1]) < 40 and not BANK_CUES.match(block[-1]) \
+            and not re.search(r"\d|@", block[-1]):
+        block.pop()
+    if not block:
+        return {}
+
+    found["bank_details"] = "\n".join(block)
+    return found
+
+
+def _processed_path(app):
+    """Beside the database, so it travels with the data and never the repo."""
+    from datasync import db_path
+
+    with app.app_context():
+        return os.path.join(os.path.dirname(db_path()), PROCESSED)
+
+
+def _processed(app):
+    path = _processed_path(app)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _mark(app, message_id, email):
+    if not message_id:
+        return
+    seen = _processed(app)
+    seen[message_id] = email
+    path = _processed_path(app)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(seen, f, indent=2, sort_keys=True)
+
+
+def _quarter(label=None):
+    from models import Quarter
+
+    if label:
+        return Quarter.query.filter_by(label=label).one_or_none()
+    return Quarter.query.order_by(Quarter.as_of.desc()).first()
+
+
+def cmd_awaiting(args):
+    """Who has been emailed for this quarter and still owes us details.
+
+    The daily scan uses this as its worklist: these are the senders whose
+    replies matter.
+    """
+    from models import Affiliate
+
+    quarter = _quarter(args.quarter)
+    if quarter is None:
+        print(json.dumps({"error": "no quarter imported yet"}))
+        return 1
+
+    waiting = []
+    for a in Affiliate.query.all():
+        if not a.payable or a.self_invoices:
+            continue
+        if a.payout and a.payout.is_complete:
+            continue
+        waiting.append({
+            "affiliate_id": a.id,
+            "name": a.name,
+            "email": a.email,
+            "owed": money.plain(a.payable_cents),
+        })
+    print(json.dumps({"quarter": quarter.label,
+                      "processed_message_ids": sorted(_processed(args._app)),
+                      "awaiting": waiting}, indent=2))
+    return 0
+
+
+def cmd_record(args):
+    """One reply, read on stdin, into that affiliate's payment details."""
+    from models import Affiliate, PayoutDetails, db
+
+    body = sys.stdin.read()
+    affiliate = Affiliate.query.filter_by(
+        email=args.email.strip().lower()
+    ).one_or_none()
+    if affiliate is None:
+        print(f"held: {args.email} is not an affiliate on file")
+        return 1
+
+    if args.message_id and args.message_id in _processed(args._app):
+        print(f"already recorded: message {args.message_id}")
+        return 0
+
+    fields = parse(body)
+    if not fields:
+        print(f"held: no banking block found in {affiliate.name}'s reply — "
+              f"it may just be an acknowledgement. Nothing written.")
+        return 1
+
+    details = affiliate.payout or PayoutDetails(affiliate_id=affiliate.id)
+    before = bool(details.bank_details)
+
+    print(f"  {affiliate.name} <{affiliate.email}>")
+    for key, column in (("name", "billing_name"), ("address", "address"),
+                        ("phone", "phone")):
+        if fields.get(key):
+            print(f"    {column:14} {mask(fields[key])}")
+    print(f"    {'bank_details':14} "
+          f"{mask(fields['bank_details']).splitlines()[0]}")
+    for line in mask(fields["bank_details"]).splitlines()[1:]:
+        print(f"    {'':14} {line}")
+    if before:
+        print("    (replaces details already on file)")
+
+    if not args.apply:
+        print("\n  dry run — nothing written. Re-run with --apply.")
+        return 0
+
+    if fields.get("name"):
+        details.billing_name = fields["name"]
+        if not details.payee:
+            details.payee = fields["name"]
+    if fields.get("address"):
+        details.address = fields["address"]
+    if fields.get("phone"):
+        details.phone = fields["phone"]
+    details.bank_details = fields["bank_details"]
+    if details.affiliate_id is None:
+        details.affiliate_id = affiliate.id
+    db.session.add(details)
+    db.session.commit()
+    _mark(args._app, args.message_id, affiliate.email)
+    print(f"\n  saved. payment_ready={bool(affiliate.payout_ready)}")
+
+    if affiliate.payout_ready and not args.no_invoice:
+        path = _make_invoice(affiliate, _quarter(args.quarter))
+        print(f"  invoice: {path}" if path else "  invoice: not issued")
+    return 0
+
+
+def _make_invoice(affiliate, quarter):
+    """Their invoice PDF, issued now that we hold details for them."""
+    import generate_invoices
+
+    ok, reason = invoices.can_issue(affiliate)
+    if not ok:
+        print(f"  no invoice: {reason}")
+        return None
+    spec = invoices.spec(affiliate, quarter)
+    out_dir = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "data", "invoices", quarter.label.replace(" ", "-"),
+    )
+    return generate_invoices.render(
+        spec, out_dir, invoices.filename(affiliate, quarter)
+    )
+
+
+def cmd_thanks(args):
+    """The thank-you drafts, as JSON for the Superhuman connector.
+
+    One per affiliate whose details arrived **by reply** — not everyone whose
+    details happen to be on file. Without that scope this drafts a
+    "thanks for sending!" to the eleven whose details came from the Q3
+    spreadsheet and who have sent nothing.
+
+    Replies go in the affiliate's own thread, never under a new subject.
+    """
+    from models import Affiliate
+
+    quarter = _quarter(args.quarter)
+    only = {e.strip().lower() for e in args.only if e.strip()}
+    replied = {e.lower() for e in _processed(args._app).values()}
+    out = []
+    for a in Affiliate.query.all():
+        if only:
+            if a.email.lower() not in only:
+                continue
+        elif a.email.lower() not in replied:
+            continue
+        if not a.payout_ready or not a.payable:
+            continue
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "data", "invoices", quarter.label.replace(" ", "-"),
+            invoices.filename(a, quarter) + ".pdf",
+        )
+        body, cc = outreach.thanks(a)
+        out.append({
+            "email": a.email,
+            "name": a.name,
+            "to": [a.email],
+            "cc": cc,
+            "reply_in_thread": True,
+            "body": body,
+            "paypal": bool(a.payout and a.payout.is_paypal),
+            "attachment": path if os.path.exists(path) else None,
+        })
+    print(json.dumps({"quarter": quarter.label if quarter else None,
+                      "drafts": out}, indent=2))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--quarter", help="quarter label; the latest by default")
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("awaiting")
+    p.set_defaults(handler=cmd_awaiting)
+
+    p = sub.add_parser("record")
+    p.add_argument("--email", required=True, help="the sender's address")
+    p.add_argument("--message-id", help="so a reply isn't recorded twice")
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--no-invoice", action="store_true",
+                   help="save the details but don't issue the invoice")
+    p.set_defaults(handler=cmd_record)
+
+    p = sub.add_parser("thanks")
+    p.add_argument("--only", action="append", default=[], metavar="EMAIL")
+    p.set_defaults(handler=cmd_thanks)
+
+    args = ap.parse_args(argv)
+
+    import app as app_module
+
+    args._app = app_module.app
+    with app_module.app.app_context():
+        return args.handler(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

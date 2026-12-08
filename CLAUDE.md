@@ -234,6 +234,62 @@ emits JSON, and a Claude session with the Superhuman connector calls
 straight from disk, so they never pass through the model — then confirm with
 `get_draft` that the attachment arrived. **Drafts, never sends.**
 
+## Payment details by email
+
+Affiliates reply to the payout email with their banking information.
+`tools/payment_replies.py` turns one of those replies into their details,
+their invoice and Erin's thank-you draft:
+
+    awaiting   who has been emailed and still owes details (the worklist)
+    record     one reply on stdin -> PayoutDetails (+ their invoice)
+    thanks     the reply drafts, as JSON for the Superhuman connector
+
+A Claude desktop scheduled task, `affiliatewise-payments` (09:00 daily,
+prompt in `~/.claude/scheduled-tasks/affiliatewise-payments/`), finds the
+replies in Superhuman, pipes each body in, and drafts the thank-you in the
+affiliate's own thread with the invoice attached. **Drafts, never sends.**
+Saved in Auto mode.
+
+- **The banking block is stored verbatim, never parsed into columns.** The
+  32 rows on file arrive in 29 shapes: "Account #", "Account Number",
+  "Account:", IBAN and BIC, a UK sort code, a Hong Kong branch code, an
+  intermediary bank, three spellings of PayPal and one paypal.me link.
+  Splitting those into fields would eventually put a BIC where a routing
+  number goes. The invoice prints the block as it came.
+- **A reply with no recognisable banking block is held, not guessed at.**
+  "Thanks, will send Monday" writes nothing. So does "I don't use PayPal" —
+  the PayPal fallback needs an actual address or paypal.me link after it.
+- PayPal often arrives mid-sentence rather than as a labelled block
+  ("Easiest is PayPal: …"), so it has its own fallback. 8 of the 32 are
+  PayPal.
+- The quoted original is stripped first. Without that, our own ask — which
+  lists "Bank Name", "Account #", "Routing #" as bare labels — would be read
+  back as the answer. There is a test for exactly that.
+- Processed message ids live in `data/payment-replies.json`, beside the
+  database, so a reply is never recorded twice.
+- `thanks` with no `--only` covers **only affiliates whose details arrived by
+  reply**, not everyone who has details on file. Without that scope it drafts
+  "thanks for sending!" to the eleven whose details came from the Q3
+  spreadsheet and who have sent nothing.
+
+**Erin chose on 2026-12-08 to have this job read replies through the
+Superhuman MCP**, against the advice given at the time. That means account
+numbers and IBANs pass through the model and into the run's transcript, and
+the model retypes them into the `record` pipe — a transcription risk as well
+as an exposure one. The mitigations, all of which matter:
+
+- `record` prints a masked preview and the task's report carries it, so Erin
+  can check the transcription against the original in her inbox.
+- The affiliate is asked to confirm the details on the invoice before
+  anything is paid, which is a second human check by the one person who
+  knows the right answer.
+- The task is forbidden to write any number into its report, a draft, a
+  filename or any other tool call.
+
+If that trade is ever revisited, the alternative is a script with its own
+Gmail credentials fetching the bodies directly, which keeps the digits out of
+the model entirely; it needs a Google Cloud OAuth client only Erin can make.
+
 ## Getting the data onto the server
 
 `data/` is gitignored, so a deploy carries code and an empty volume.
