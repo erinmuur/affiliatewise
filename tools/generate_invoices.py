@@ -64,13 +64,41 @@ def _replace_in_paragraph(para, replacements):
         break
 
 
+# Placeholders whose line is dropped entirely when there is no value.
+# The template writes the label itself ("Phone: {Phone}"), so an empty value
+# would otherwise print a bare "Phone:" with nothing after it (Erin,
+# 2026-12-08). Four of the twelve Q3 invoices have no phone on file.
+#
+# Only for a placeholder that sits on a line of its own with its own label.
+# {Address} is not one: it shares the block with the billing name, and an
+# affiliate with no address should still have their name printed.
+DROP_LINE_IF_EMPTY = ("{Phone}",)
+
+
+def _drop_empty_line(para, replacements, keys=DROP_LINE_IF_EMPTY):
+    """Remove this paragraph if it is a label whose value is empty.
+
+    Returns True once the paragraph is gone, so the caller skips it.
+    """
+    full = "".join(r.text for r in para.runs)
+    for key in keys:
+        if key in full and not (replacements.get(key) or "").strip():
+            para._element.getparent().remove(para._element)
+            return True
+    return False
+
+
 def fill(document, replacements):
-    for para in document.paragraphs:
+    for para in list(document.paragraphs):
+        if _drop_empty_line(para, replacements):
+            continue
         _replace_in_paragraph(para, replacements)
     for table in document.tables:
         for row in table.rows:
             for cell in row.cells:
-                for para in cell.paragraphs:
+                for para in list(cell.paragraphs):
+                    if _drop_empty_line(para, replacements):
+                        continue
                     _replace_in_paragraph(para, replacements)
 
 

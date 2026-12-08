@@ -273,6 +273,21 @@ comma-separated part keeps its place, and across the 28 addresses on file
 the only word-level change is the ZIP+4 join. A line with no comma is left
 whole, since any break would be invented.
 
+The template writes some labels itself, so a blank value would leave the
+label bare. `generate_invoices.DROP_LINE_IF_EMPTY` names the placeholders
+whose whole paragraph is removed when there is no value -- today just
+`{Phone}`, which four of the twelve Q3 invoices have none of (Erin,
+2026-12-08). `{Address}` is deliberately not one: it shares its block with
+the billing name, so dropping it would take the name with it.
+
+**Never print an invoice's text past the billing block.** Checking the
+address layout with `tools/pdf_text`, a cut on a line starting
+`Readwise.io` failed on two invoices where PDFKit merged that text with the
+adjacent column, and the output ran on into the bank details. Digits were
+masked, but bank names and a BIC reached the transcript. Cut on the
+`Description:` row or read only the lines you need, and never grep an
+invoice for anything but a label's presence.
+
 Two affiliates on file have **no address at all**, so their invoices print an
 empty block. `can_issue` only requires a billing name and bank details.
 Their Q3 drafts are held at Erin's word (2026-12-08) rather than sent with
