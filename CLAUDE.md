@@ -234,6 +234,39 @@ emits JSON, and a Claude session with the Superhuman connector calls
 straight from disk, so they never pass through the model — then confirm with
 `get_draft` that the attachment arrived. **Drafts, never sends.**
 
+## How an invoice prints an address
+
+Erin's layout (2026-12-08): the street, then the suite or apartment on a line
+of its own if there is one, then city, state and ZIP together on the next
+line, then the phone. `invoices.address_lines` does it, and the Word filler
+already turns a newline into a line break, so `{Address}` just carries them.
+
+**Only a US address is rearranged.** Of the 28 addresses on file, 18 are
+already written on several lines and 13 are not US at all — Taiwan, the
+Netherlands, Brazil, Ukraine, Hong Kong, the UK, Switzerland, Canada — and
+none of those has a street / unit / city-state-ZIP shape to be rearranged
+into. Anything unrecognised is returned exactly as stored. That is the same
+rule the payment-details parser uses: recognise it or leave it alone, never
+guess, because a mangled address goes on an invoice.
+
+What makes a match unmistakable:
+
+- The state must be in `US_STATES`. Without that check `Example Kong, 99077`
+  and `Example-AL. 57035-320` both look like a state and a ZIP.
+- The state may be followed by a comma but **never a full stop** — the stop
+  after `AL.` is what marks it as a Brazilian state rather than Alabama.
+- It is read **backwards from the state and ZIP**, because the city is the
+  only part whose length can't be guessed from the left. A non-greedy match
+  from the front turns `1 Example Blvd.  Springfield, IL 62701` into a
+  street of `1`.
+- The city is what follows the last comma, or a run of two or more spaces;
+  with neither, the line is the city on its own, which is what makes
+  `Springfield IL, 62701` on its own line come out as `Springfield, IL
+  62701`.
+
+Two affiliates on file have **no address at all**, so their invoices print an
+empty block. `can_issue` only requires a billing name and bank details.
+
 ## Payment details by email
 
 Affiliates reply to the payout email with their banking information.

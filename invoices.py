@@ -11,6 +11,7 @@ carry full bank details and belong in `data/invoices/` — gitignored, and
 never synced to the server.
 """
 
+import re
 from datetime import date
 
 import money
@@ -48,6 +49,118 @@ def can_issue(affiliate):
     return True, None
 
 
+# The 50 states, DC and the territories whose addresses use the same shape.
+# A two-letter code is only read as a state if it is one of these: without
+# the check, "Maceio-AL. 57035-320" and "Example Kong, 99077" both look like a
+# state and a ZIP from a distance.
+US_STATES = {
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID",
+    "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS",
+    "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK",
+    "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV",
+    "WI", "WY", "DC", "PR", "VI", "GU", "AS", "MP",
+}
+
+# The tail of a US address: a state code, then a ZIP. The state may be
+# followed by a comma but never a full stop -- "Maceio-AL." is a Brazilian
+# state, not a US one, and must not match.
+_STATE_ZIP = re.compile(
+    r"[,\s]\s*(?P<state>[A-Z]{2}),?\s+(?P<zip>\d{5})"
+    r"(?:\s*-\s*(?P<plus4>\d{4}))?\.?\s*$"
+)
+
+# A secondary unit goes on a line of its own.
+_UNIT = re.compile(
+    r"\s+(?P<unit>(?:apt|apartment|ste|suite|unit|fl|floor|rm|room|#)\.?\s*"
+    r"[\w-]+)\s*,?$",
+    re.I,
+)
+
+
+def _split_unit(street):
+    """["123 Main St", "Apt 4"], or just ["123 Main St"]."""
+    unit = _UNIT.search(street)
+    if not unit:
+        return [street.rstrip(" ,")]
+    return [street[:unit.start()].rstrip(" ,"), unit.group("unit").strip()]
+
+
+def _us_line(line):
+    """One line as US address lines, or None if it isn't one.
+
+    Anchored on the state and ZIP at the end and read backwards, because the
+    city is the only part whose length can't be guessed from the front: a
+    non-greedy match from the left turns "1 Example Blvd.  Springfield, IL
+    62701" into a street of "1".
+    """
+    m = _STATE_ZIP.search(line)
+    if not m or m.group("state") not in US_STATES:
+        return None
+
+    zip_code = m.group("zip")
+    if m.group("plus4"):
+        zip_code += "-" + m.group("plus4")
+
+    head = line[:m.start()].rstrip(" ,")
+    # The city is what follows the last comma, or a run of two or more
+    # spaces; with neither, the line is the city on its own.
+    cut = head.rfind(",")
+    if cut == -1:
+        gap = list(re.finditer(r"\s{2,}", head))
+        cut = gap[-1].start() if gap else -1
+        city = head[cut:].strip() if cut != -1 else head
+    else:
+        city = head[cut + 1:].strip()
+    street = head[:cut].rstrip(" ,") if cut != -1 else ""
+
+    out = _split_unit(street) if street else []
+    out.append(f"{city.strip()}, {m.group('state')} {zip_code}")
+    return [l for l in out if l]
+
+
+def _is_city_line(line):
+    """Whether a line is already "City, ST ZIP"."""
+    m = re.match(r"^[^,]+,\s+([A-Z]{2})\s+\d{5}(?:-\d{4})?$", line or "")
+    return bool(m and m.group(1) in US_STATES)
+
+
+def address_lines(address):
+    """An address as the invoice should print it, line by line.
+
+    Erin's layout (2026-12-08): the street, then the suite or apartment on a
+    line of its own if there is one, then city, state and ZIP together on the
+    next line.
+
+    **Only a US address is rearranged**, and only when the state and ZIP at
+    the end are unmistakable. Of the 28 addresses on file, 18 are already
+    written on several lines and 13 are not US at all -- Taiwan, the
+    Netherlands, Brazil, Ukraine, Hong Kong -- and none of those has a
+    street/unit/city-state-ZIP shape to be rearranged into. Anything that
+    doesn't match is returned exactly as stored, which is the rule the rest
+    of this project uses for payment details: recognise it, or leave it
+    alone; never guess.
+    """
+    lines = [l.strip() for l in (address or "").splitlines() if l.strip()]
+    if not lines:
+        return []
+
+    out = []
+    for line in lines:
+        out.extend(_us_line(line) or [line])
+
+    # A street that arrived on its own line can still carry a unit, which
+    # only shows once the line under it is known to be the city.
+    final = []
+    for i, line in enumerate(out):
+        if i + 1 < len(out) and _is_city_line(out[i + 1]) \
+                and not _is_city_line(line):
+            final.extend(_split_unit(line))
+        else:
+            final.append(line)
+    # A line-ending comma is punctuation the next line already supplies.
+    return [l.rstrip(" ,") for l in final if l.rstrip(" ,")]
+
+
 def spec(affiliate, quarter, number=None, issued_on=None):
     """The placeholder values for one invoice.
 
@@ -68,7 +181,7 @@ def spec(affiliate, quarter, number=None, issued_on=None):
                                 else next_number(affiliate)),
         "{Date}": (issued_on or date.today()).strftime("%B %-d, %Y"),
         "{Billing Name}": details.billing_name or affiliate.name,
-        "{Address}": details.address or "",
+        "{Address}": "\n".join(address_lines(details.address)),
         "{Phone}": details.phone or "",
         "{Quarter}": quarter.label,
         "{Total Owed}": whole_dollars(amount),
